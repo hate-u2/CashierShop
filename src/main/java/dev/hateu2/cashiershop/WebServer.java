@@ -37,11 +37,17 @@ public final class WebServer {
     private final Sales sales;
     private final Discord discord;
 
+    private final Supplier<List<CompanyPage>> companies;
+    private final Features features;
+
     /** keystore == null means plain http. */
     public WebServer(String bind, int port, Path keystore, String password,
                      String assetsUrl, Supplier<List<Listing>> listings,
                      Accounts accounts, boolean secureCookie, boolean behindProxy, Orders orders,
-                     Supplier<List<StorePage>> pages, Reviews reviews, Sales sales, Discord discord) throws Exception {
+                     Supplier<List<StorePage>> pages, Reviews reviews, Sales sales, Discord discord,
+                     Supplier<List<CompanyPage>> companies, Features features) throws Exception {
+        this.companies = companies;
+        this.features = features;
         this.pages = pages;
         this.reviews = reviews;
         this.sales = sales;
@@ -123,9 +129,22 @@ public final class WebServer {
                 }).collect(Collectors.joining(",", "[", "]")));
                 return;
             }
+            case "/api/companies" -> {
+                json(ex, companies.get().stream().map(c -> {
+                    var r = reviews.of("c-" + c.id());
+                    double stars = r.stream().mapToInt(Reviews.Review::stars).average().orElse(0);
+                    return "{\"id\":" + q(c.id()) + ",\"name\":" + q(c.name()) + ",\"stars\":" + Math.round(stars * 10) / 10.0
+                            + ",\"ratings\":" + r.size() + ",\"canRate\":" + canRate(user, c) + "}";
+                }).collect(Collectors.joining(",", "[", "]")));
+                return;
+            }
+            case "/api/leaderboard" -> {
+                json(ex, "{\"text\":" + q(Features.leaderboard(sales)) + "}");
+                return;
+            }
             case "/api/history" -> {
                 json(ex, user == null ? "[]" : salesJson(sales.find(
-                        s -> s.buyer().equals(user) || s.seller().equals(user), 100), user));
+                        s -> s.buyer().equals(user) || s.seller().equals(user), 200), user));
                 return;
             }
             case "/api/store" -> {
@@ -143,7 +162,7 @@ public final class WebServer {
                 }).collect(Collectors.joining(",", "[", "]"));
                 boolean canReview = user != null && !user.equals(page.owner()) && sales.bought(user, id);
                 json(ex, "{\"reviews\":" + list + ",\"canReview\":" + canReview + ",\"sales\":"
-                        + salesJson(sales.find(s -> s.store().equals(id), 30), user) + "}");
+                        + salesJson(sales.find(s -> s.store().equals(id), 200), user) + "}");
                 return;
             }
             default -> { }
@@ -199,8 +218,12 @@ public final class WebServer {
                 if (user == null) reply(ex, 401, "error", "Log in first");
                 else if (listing == null || !listing.offer().equals(form.get("offer"))) {
                     reply(ex, 409, "error", "That offer changed, look again");
+                } else if (listing.buying()) {
+                    reply(ex, 409, "error", "That is a buy order, visit the shop to sell to it");
                 } else {
-                    String error = orders.place(user, listing, "1".equals(form.get("delivery")));
+                    String qty = form.getOrDefault("qty", "1");
+                    String error = orders.place(user, listing, qty.matches("\\d{1,3}") ? Integer.parseInt(qty) : 0,
+                            "1".equals(form.get("delivery")), discount(user, listing, form.getOrDefault("coupon", "")));
                     if (error != null) reply(ex, 409, "error", error);
                     else reply(ex, 200, "ok", "1");
                 }
@@ -208,6 +231,27 @@ public final class WebServer {
             case "/api/cancel" -> {
                 if (user != null && orders.cancel(user, form.getOrDefault("id", ""))) reply(ex, 200, "ok", "1");
                 else reply(ex, 404, "error", "No open order with that number");
+            }
+            case "/api/wish" -> {
+                String shop = form.getOrDefault("shop", "");
+                if (user == null) reply(ex, 401, "error", "Log in first");
+                else if (listings.get().stream().noneMatch(l -> l.id().equals(shop))) reply(ex, 404, "error", "That offer is gone");
+                else {
+                    features.wish(shop, user);
+                    reply(ex, 200, "ok", "1");
+                }
+            }
+            case "/api/rate" -> {
+                CompanyPage c = companies.get().stream().filter(x -> x.id().equals(form.get("company"))).findFirst().orElse(null);
+                String stars = form.getOrDefault("stars", "");
+                if (c == null || !canRate(user, c)) reply(ex, 403, "error", "You can rate a company after it delivered to you");
+                else if (!accounts.allow("rate" + user, 10, 600_000)) reply(ex, 429, "error", "Too many ratings, wait 10 minutes");
+                else {
+                    String error = reviews.put("c-" + c.id(), user, stars.matches("[1-5]") ? Integer.parseInt(stars) : 0,
+                            "", System.currentTimeMillis());
+                    if (error != null) reply(ex, 400, "error", error);
+                    else reply(ex, 200, "ok", "1");
+                }
             }
             case "/api/review" -> {
                 String id = form.getOrDefault("store", "");
@@ -227,6 +271,18 @@ public final class WebServer {
             }
             default -> reply(ex, 404, "error", "Not found");
         }
+    }
+
+    private boolean canRate(UUID user, CompanyPage c) {
+        return user != null && !user.equals(c.owner()) && !sales.find(s -> s.buyer().equals(user)
+                && s.delivery().startsWith("delivered by " + c.name() + " in "), 1).isEmpty();
+    }
+
+    /** The better of the running sale and a matching coupon. */
+    private int discount(UUID user, Listing l, String code) {
+        int sale = System.currentTimeMillis() < l.saleEnds() ? l.sale() : 0;
+        if (code.isBlank() || l.coupon().isEmpty() || !accounts.allow("coupon" + user, 30, 600_000)) return sale;
+        return code.strip().equalsIgnoreCase(l.coupon()) ? Math.max(sale, l.couponOff()) : sale;
     }
 
     private StorePage page(String id) {

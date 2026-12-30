@@ -24,6 +24,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 /** The villager next to a shop. /cashier while looking at your shop sign or chest. */
 final class Cashiers implements Listener, CommandExecutor {
+    Features features;
     private final ShopStore store;
     private final Pickup pickup;
     private final NamespacedKey key;
@@ -85,6 +86,8 @@ final class Cashiers implements Listener, CommandExecutor {
         Shop shop = shopOf(e.getRightClicked());
         if (shop == null) {
             e.getRightClicked().remove();
+        } else if (shop.buying && shop.ready()) {
+            features.sell(e.getPlayer(), shop);
         } else if (pickup.click(e.getPlayer(), shop)) {
             return;
         } else if (shop.ready()) {

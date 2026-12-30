@@ -90,11 +90,13 @@ final class Stores {
             s.stripe = material(c.getString("stripe"), s.stripe);
             s.painting = c.getString("painting", "none");
             for (int i = 0; i < Store.DECOR; i++) s.decor[i] = decode(c.getString("decor." + i));
-            s.delivers = c.getBoolean("delivers");
-            World world = Bukkit.getWorld(c.getString("delivery.world", ""));
-            if (world != null) {
-                s.delivery = new Location(world, c.getDouble("delivery.x"), c.getDouble("delivery.y"), c.getDouble("delivery.z"));
-            }
+            s.courier = c.getString("courier", c.getBoolean("delivers") ? "self" : "off");
+            s.split = c.getInt("split", 50);
+            s.accepted = c.getBoolean("accepted");
+            s.news = c.getString("news", "");
+            s.titleColor = c.getString("title-color", "white");
+            s.effect = c.getString("effect", "none");
+            s.backdrop = material(c.getString("backdrop"), null);
             ItemStack fee = decode(c.getString("fee"));
             if (fee != null) s.fee = fee;
             s.feeAmount = c.getInt("fee-amount", 1);
@@ -114,13 +116,13 @@ final class Stores {
             c.set("stripe", s.stripe.name());
             c.set("painting", s.painting);
             for (int i = 0; i < Store.DECOR; i++) c.set("decor." + i, encode(s.decor[i]));
-            c.set("delivers", s.delivers);
-            if (s.delivery != null && s.delivery.getWorld() != null) {
-                c.set("delivery.world", s.delivery.getWorld().getName());
-                c.set("delivery.x", s.delivery.getX());
-                c.set("delivery.y", s.delivery.getY());
-                c.set("delivery.z", s.delivery.getZ());
-            }
+            c.set("courier", s.courier);
+            c.set("split", s.split);
+            c.set("accepted", s.accepted);
+            c.set("news", s.news);
+            c.set("title-color", s.titleColor);
+            c.set("effect", s.effect);
+            c.set("backdrop", s.backdrop == null ? null : s.backdrop.name());
             c.set("fee", encode(s.fee));
             c.set("fee-amount", s.feeAmount);
         }

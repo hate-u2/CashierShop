@@ -27,6 +27,9 @@ public final class CashierShop extends JavaPlugin implements Listener {
     private volatile List<Listing> listings = List.of();
     private volatile List<StorePage> pages = List.of();
     private Stores stores;
+    private Companies companies;
+    private Features features;
+    private volatile List<CompanyPage> companyPages = List.of();
     private Delivery delivery;
     private Reviews reviews;
     private Sales sales;
@@ -37,7 +40,9 @@ public final class CashierShop extends JavaPlugin implements Listener {
         store = new ShopStore(this);
         store.load();
         stores = new Stores(this);
-        getServer().getPluginManager().registerEvents(new ShopListener(this, store, stores), this);
+        companies = new Companies(this, stores);
+        ShopListener shopListener = new ShopListener(this, store, stores);
+        getServer().getPluginManager().registerEvents(shopListener, this);
         try {
             accounts = new Accounts(getDataFolder().toPath().resolve("players.properties"), System::currentTimeMillis);
             orders = new Orders(getDataFolder().toPath().resolve("orders.properties"), System::currentTimeMillis);
@@ -56,6 +61,17 @@ public final class CashierShop extends JavaPlugin implements Listener {
         cashiers = new Cashiers(this, store, pickup);
         delivery = new Delivery(this, orders, store, stores, pickup);
         StoreGui storeGui = new StoreGui(this, stores, store);
+        companies.wire(orders, pickup);
+        pickup.shops = store;
+        pickup.companies = companies;
+        delivery.companies = companies;
+        storeGui.companies = companies;
+        getServer().getPluginManager().registerEvents(companies, this);
+        getCommand("delivery").setExecutor(companies);
+        features = new Features(this, store, orders, companies, sales, new Discord(getLogger()));
+        getCommand("shopset").setExecutor(features);
+        cashiers.features = features;
+        shopListener.features = features;
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(storeGui, this);
         getServer().getPluginManager().registerEvents(cashiers, this);
@@ -67,6 +83,7 @@ public final class CashierShop extends JavaPlugin implements Listener {
         // Snapshot on the main thread every 2 seconds; the website only reads the snapshot.
         Bukkit.getScheduler().runTaskTimer(this, this::snapshot, 1L, 40L);
         delivery.start();
+        Bukkit.getScheduler().runTaskTimer(this, features::check, 200L, 1200L);
         if (getServer().getPluginManager().getPlugin("DiscordSRV") == null) {
             getLogger().warning("DiscordSRV is not installed: nobody can log in on the website.");
         }
@@ -79,13 +96,14 @@ public final class CashierShop extends JavaPlugin implements Listener {
         if (delivery != null) delivery.stop();
         if (store != null) store.save();
         if (stores != null) stores.save();
+        if (companies != null) companies.save();
     }
 
     /** what = all, config, shops or web. Returns an error message, or null. Main thread only. */
     String reload(String what) {
         boolean all = what.equals("all");
         // Check every file first: a typo must never wipe shops.
-        for (String file : List.of("config.yml", "values.yml", "shops.yml", "stores.yml")) {
+        for (String file : List.of("config.yml", "values.yml", "shops.yml", "stores.yml", "companies.yml")) {
             var path = new java.io.File(getDataFolder(), file);
             if (!path.exists()) continue;
             try {
@@ -110,6 +128,7 @@ public final class CashierShop extends JavaPlugin implements Listener {
                 }
                 delivery.stop(); // delivery orders set off again by themselves
                 stores.reload();
+                companies.load();
                 store.reload();
                 for (var order : orders.allOpen()) {
                     if (store.all().stream().noneMatch(s -> s.id.equals(order.shop))) orders.adminCancel(order.id);
@@ -169,7 +188,7 @@ public final class CashierShop extends JavaPlugin implements Listener {
             web = new WebServer(bind, port, keystore, password,
                     getConfig().getString("web.assets-url"), () -> listings, accounts,
                     url.startsWith("https://"), certificate.equalsIgnoreCase("proxy"), orders,
-                    () -> pages, reviews, sales, new Discord(getLogger()));
+                    () -> pages, reviews, sales, new Discord(getLogger()), () -> companyPages, features);
             String ip = Bukkit.getIp().isBlank() ? "YOUR-SERVER-IP" : Bukkit.getIp();
             if (keystore == null && !url.startsWith("https://")) {
                 getLogger().warning("Plain http: website logins are not encrypted. Use https for real players.");
@@ -193,9 +212,11 @@ public final class CashierShop extends JavaPlugin implements Listener {
             rows.add(new Listing(s.id, s.offer(), assetId(s.item), name(s.item), s.amount,
                     assetId(s.payment), name(s.payment), s.payAmount, s.ownerName, s.stock, isCustom(s.item),
                     values.of(s.payment, s.payAmount).toPlainString(), page.id, c.getWorld().getName(),
-                    c.getX(), c.getY(), c.getZ(), page.feeKey(), page.feeText()));
+                    c.getX(), c.getY(), c.getZ(), page.feeKey(companies), page.feeText(companies), page.courierName(companies), details(s),
+                    s.sale(), s.saleUntil, s.buying, s.coupon, s.couponPercent));
         }
         listings = List.copyOf(rows);
+        companyPages = companies.all().stream().map(c -> new CompanyPage(c.id, c.name, c.owner)).toList();
         List<StorePage> snapshot = new ArrayList<>();
         for (Store s : stores.all()) {
             Accounts.Player owner = accounts.player(s.owner);
@@ -205,13 +226,42 @@ public final class CashierShop extends JavaPlugin implements Listener {
             for (ItemStack item : s.decor) if (item != null) decor.add(assetId(item));
             snapshot.add(new StorePage(s.id, s.owner, ownerName, owner == null ? "" : owner.skin(), s.name,
                     s.description, s.wall.getKey().getKey(), s.awning.getKey().getKey(),
-                    s.stripe.getKey().getKey(), s.painting, List.copyOf(decor), s.feeText()));
+                    s.stripe.getKey().getKey(), s.painting, List.copyOf(decor), s.feeText(companies),
+                    s.courierName(companies), s.news, s.titleColor, s.effect,
+                    s.backdrop == null ? "" : s.backdrop.getKey().getKey()));
         }
         pages = List.copyOf(snapshot);
     }
 
     static String name(ItemStack stack) {
         return PlainTextComponentSerializer.plainText().serialize(stack.effectiveName());
+    }
+
+    private static List<String> details(Shop s) {
+        List<String> out = info(s.item);
+        for (ItemStack e : s.extras) out.add("+ " + e.getAmount() + " x " + name(e));
+        return out;
+    }
+
+    /** Enchants, stored enchants (books) and durability, shown on the website. */
+    private static List<String> info(ItemStack stack) {
+        List<String> out = new ArrayList<>();
+        ItemMeta meta = stack.getItemMeta();
+        if (meta == null) return out;
+        var enchants = new java.util.LinkedHashMap<>(meta.getEnchants());
+        if (meta instanceof org.bukkit.inventory.meta.EnchantmentStorageMeta book) enchants.putAll(book.getStoredEnchants());
+        enchants.forEach((e, level) -> {
+            String[] words = e.getKey().getKey().replace('_', ' ').split(" ");
+            for (int i = 0; i < words.length; i++) words[i] = Character.toUpperCase(words[i].charAt(0)) + words[i].substring(1);
+            String roman = level >= 1 && level <= 10
+                    ? List.of("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X").get(level - 1) : level.toString();
+            out.add(String.join(" ", words) + (e.getMaxLevel() == 1 && level == 1 ? "" : " " + roman));
+        });
+        int max = stack.getType().getMaxDurability();
+        if (max > 0 && meta instanceof org.bukkit.inventory.meta.Damageable d && d.hasDamage()) {
+            out.add("Durability " + (max - d.getDamage()) + "/" + max);
+        }
+        return out;
     }
 
     /** The vanilla id used to find the picture. Never a resource pack texture. */

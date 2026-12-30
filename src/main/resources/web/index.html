@@ -116,6 +116,13 @@ dialog form.login { display: grid; gap: 10px; margin-top: 12px; }
 .digits b { font-size: 34px; width: 56px; text-align: center; background: #000; border: 2px solid #a0a0a0; animation: rise .4s both; }
 .order { border-top: 2px solid #ffffff20; padding: 10px 0; }
 .order .tag { font-weight: 800; color: var(--green); }
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.ench { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
+.ench span { background: #3b2463; color: #e0ccff; padding: 0 6px; font-size: 12px; }
+.news { background: #000b; border-left: 6px solid var(--gold); padding: 10px 14px; margin-top: 12px; }
+.drop { position: fixed; top: -30px; pointer-events: none; z-index: 1; animation: fall 7s linear infinite; }
+@keyframes fall { to { transform: translateY(110vh) rotate(200deg); } }
+#done { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 45; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; width: max-content; max-width: 94vw; background: #111f; border: 3px solid var(--gold); padding: 10px 14px; }
 #error { color: #ff8a7a; min-height: 1.5em; margin: 10px 0 0; }
 #toast { position: fixed; right: 16px; top: 76px; z-index: 40; display: grid; gap: 8px; }
 .toast { display: flex; align-items: center; gap: 10px; background: #111e; border: 3px solid #555; padding: 12px 16px; font-weight: 700; max-width: 320px; animation: slide .35s both; }
@@ -135,6 +142,7 @@ dialog form.login { display: grid; gap: 10px; margin-top: 12px; }
 <body>
 <nav><div class="wrap">
   <a class="brand" href="#top"><img alt="" src="__ASSETS__/textures/item/emerald.png"><span data-mc="3">The Market</span></a>
+  <button class="btn" id="cart-btn">Cart</button>
   <button class="btn" id="orders-btn" hidden>My orders</button>
   <button class="btn" id="account-btn">Log in</button>
 </div></nav>
@@ -159,6 +167,10 @@ dialog form.login { display: grid; gap: 10px; margin-top: 12px; }
 <main class="wrap">
   <section id="store-view" hidden></section>
   <section id="stores-section"><h2 class="section-title"><span data-mc="4">Stores</span></h2><div id="stores"></div></section>
+  <section id="extra">
+    <div class="panel" id="board"></div>
+    <div class="panel" id="couriers" hidden></div>
+  </section>
   <div class="toolbar" id="shop">
     <input id="search" type="search" placeholder="Search for an item or seller..." aria-label="Search">
     <span id="chips"></span>
@@ -182,6 +194,8 @@ dialog form.login { display: grid; gap: 10px; margin-top: 12px; }
 <footer>Emeralds on this site are just for fun. Every price is set by the shop owner.</footer>
 
 <dialog id="detail"></dialog>
+<dialog id="cartbox"></dialog>
+<div id="done" hidden><b>Are you done shopping?</b><button class="btn" id="done-yes">Yes, check out</button><button class="btn" id="done-no">Keep shopping</button></div>
 <dialog id="orderbox"><button class="btn close" data-close>X</button><h2>My orders</h2><div id="orders"></div></dialog>
 <dialog id="account">
   <button class="btn close" data-close>X</button>
@@ -541,18 +555,109 @@ async function kind(item) {
   return kinds.get(item);
 }
 
-async function order(l, from, delivery) {
-  if (!me.mc) { byId("account").showModal(); toast("Log in first", "name_tag"); return; }
-  from.disabled = true;
-  const data = await post("/api/buy", new URLSearchParams({ shop: l.id, offer: l.offer, delivery: delivery ? "1" : "0" }));
-  if (data.error) toast(data.error, "barrier");
-  else { burst(from); toast(delivery ? "Your courier sets off when you are online" : `Ordered ${l.amount} x ${l.name}!`, l.item); }
-  from.disabled = false;
+let cart = [];
+try { cart = JSON.parse(localStorage.getItem("cart")) || []; } catch { }
+function saveCart() {
+  try { localStorage.setItem("cart", JSON.stringify(cart)); } catch { }
+  const n = cart.reduce((s, c) => s + c.qty, 0);
+  byId("cart-btn").textContent = n ? `Cart (${n})` : "Cart";
+}
+function addToCart(l, from) {
+  const line = cart.find(c => c.id === l.id && c.offer === l.offer);
+  const have = line?.qty || 0;
+  if (have >= 64 || (have + 1) * l.amount > l.stock) return toast("No more in stock", "barrier");
+  if (line) line.qty++; else cart.push({ id: l.id, offer: l.offer, qty: 1 });
+  saveCart(); burst(from);
+  byId("done").hidden = false;
+}
+function showCart() {
+  const box = byId("cartbox");
+  cart = cart.filter(c => listings.some(l => l.id === c.id && l.offer === c.offer));
+  saveCart();
+  const rows = cart.map(c => {
+    const l = listings.find(x => x.id === c.id);
+    const change = d => () => {
+      c.qty = Math.max(0, Math.min(64, c.qty + d, Math.floor(l.stock / l.amount)));
+      cart = cart.filter(x => x.qty);
+      showCart();
+    };
+    return el("div", "order", el("div", "row", el("b", "", `${l.amount * c.qty} x ${l.name}`),
+        el("span", "", button("-", change(-1)), ` ${c.qty} `, button("+", change(1)))),
+      el("div", "muted", `${price(l, c.qty)} x ${l.payName}, from ${l.seller}${l.feeText ? `. Delivery by ${l.courier}: ${l.feeText}` : ""}`));
+  });
+  const close = button("X", () => box.close());
+  close.classList.add("close");
+  box.replaceChildren(close, el("h2", "", "Your cart"), ...(rows.length ? rows : [el("p", "muted", "Your cart is empty.")]));
+  if (rows.length) {
+    const code = el("input", "");
+    code.placeholder = "Coupon code (applied at checkout)";
+    code.value = coupon;
+    code.oninput = () => { coupon = code.value; };
+    box.append(code, el("p", "muted", "Everything from one store is packed together. The delivery fee is paid once per store."),
+      button("Pick up at the cashier", () => checkout(false)), " ", button("Check out with delivery", () => checkout(true)));
+  }
+  if (!box.open) box.showModal();
+}
+async function checkout(delivery) {
+  if (!me.mc) { byId("cartbox").close(); byId("account").showModal(); toast("Log in first", "name_tag"); return; }
+  for (const b of byId("cartbox").querySelectorAll("button")) b.disabled = true;
+  let ok = 0;
+  for (const c of [...cart]) {
+    const l = listings.find(x => x.id === c.id);
+    if (!l) continue;
+    const data = await post("/api/buy", new URLSearchParams({ shop: c.id, offer: c.offer, qty: c.qty, coupon, delivery: delivery && l.feeText ? "1" : "0" }));
+    if (data.error) toast(`${l.name}: ${data.error}`, "barrier");
+    else { ok++; cart = cart.filter(x => x !== c); }
+  }
+  saveCart(); showCart();
+  if (ok) toast("Order placed!", "emerald");
   loadOrders(); load();
 }
+byId("cart-btn").onclick = () => showCart();
+byId("done-yes").onclick = () => { byId("done").hidden = true; showCart(); };
+byId("done-no").onclick = () => { byId("done").hidden = true; };
+
+const saleLeft = l => {
+  const m = Math.ceil((l.saleEnds - Date.now()) / 60000);
+  return l.sale && m > 0 ? `-${l.sale}% for ${Math.floor(m / 60)}h ${m % 60}m` : "";
+};
+const price = (l, qty = 1) => Math.ceil(l.payAmount * qty * (100 - (saleLeft(l) ? l.sale : 0)) / 100);
+
+async function wish(l) {
+  if (!me.mc) { byId("account").showModal(); return toast("Log in first", "name_tag"); }
+  const res = await post("/api/wish", new URLSearchParams({ shop: l.id }));
+  toast(res.error || "We will message you when it is back", res.error ? "barrier" : "bell");
+}
+
+async function loadExtras() {
+  try {
+    const board = await (await fetch("/api/leaderboard")).json();
+    byId("board").replaceChildren(el("h3", "", "This week"), ...board.text.split("\n").map(t => el("div", "", t)));
+    const list = await (await fetch("/api/companies")).json();
+    const box = byId("couriers");
+    box.hidden = !list.length;
+    if (box.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
+    box.replaceChildren(el("h3", "", "Delivery companies"), ...list.map(c => {
+      const row = el("div", "order", el("b", "", c.name), el("span", "stars", c.ratings ? `  ${stars(c.stars)} ${c.stars} (${c.ratings})` : "  no ratings yet"));
+      if (c.canRate) {
+        const pick = el("select", "", new Option("Rate...", ""), ...[5, 4, 3, 2, 1].map(n => new Option(stars(n), n)));
+        pick.onchange = async () => {
+          const res = await post("/api/rate", new URLSearchParams({ company: c.id, stars: pick.value }));
+          toast(res.error || "Rating saved", res.error ? "barrier" : "emerald");
+          pick.blur(); loadExtras();
+        };
+        row.append(" ", pick);
+      }
+      return row;
+    }));
+  } catch { }
+}
+
+let coupon = "";
+const enchants = l => el("div", "ench", ...l.info.map(t => el("span", "", t)));
 
 function priceTag(l) {
-  return el("div", "price", icon(l.payItem, "small"), `${l.payAmount} x ${l.payName}`);
+  return el("div", "price", l.buying ? "Pays " : "", icon(l.payItem, "small"), `${price(l)} x ${l.payName}`);
 }
 
 function details(id) {
@@ -560,15 +665,17 @@ function details(id) {
   if (!l) return;
   const close = button("X", () => box.close());
   close.classList.add("close");
-  const buy = button(l.stock >= l.amount ? "Order now" : "Out of stock", e => { order(l, e.currentTarget); });
+  const buy = button(l.stock >= l.amount ? "Add to cart" : "Out of stock", e => { addToCart(l, e.currentTarget); box.close(); });
   buy.disabled = l.stock < l.amount;
+  if (l.buying) { buy.textContent = "Bring the item, right-click their sign twice"; buy.disabled = true; }
+  else if (l.stock < l.amount) { buy.textContent = "Tell me when it is back"; buy.disabled = false; buy.onclick = () => wish(l); }
   const stage = el("div", "stage", icon(l.item, ""));
-  box.replaceChildren(close, el("h2", "", `${l.amount} x ${l.name}`), stage, el("p", "", priceTag(l)),
+  box.replaceChildren(close, el("h2", "", `${l.amount} x ${l.name}`), stage, enchants(l), el("p", "", priceTag(l)),
     el("p", "", `Stock: ${l.stock}`), el("p", "", `Sold by: ${l.seller}`),
     el("p", "", `Shop at: ${l.where}`),
     el("p", "muted", `Worth about ${l.worth} emeralds (just for fun)`),
     ...(l.custom ? [el("p", "muted", "Custom item: the picture shows its base item.")] : []), buy,
-    ...(l.feeText ? [el("p", "muted", `Delivery fee: ${l.feeText}`), Object.assign(button("Order with delivery", e => order(l, e.currentTarget, true)), { disabled: l.stock < l.amount })] : []));
+    ...(l.feeText ? [el("p", "muted", `Delivery by ${l.courier}, fee: ${l.feeText}`)] : []));
   box.showModal();
 }
 
@@ -581,11 +688,11 @@ function card(l) {
   stage.append(c.badge);
   c.stockText = el("span", "muted");
   c.fill = el("i", "");
-  c.buy = button("Order", e => order(c.data, e.currentTarget));
-  c.append(stage, el("h3", "", l.name), priceTag(l),
+  c.buy = button("Add to cart", e => c.data.buying ? details(c.data.id) : c.data.stock < c.data.amount ? wish(c.data) : addToCart(c.data, e.currentTarget));
+  c.append(stage, el("h3", "", l.name), enchants(l), priceTag(l),
     el("div", "row", c.stockText, el("span", "muted", `worth ${l.worth}`)), el("div", "bar", c.fill),
     el("div", "seller", el("b", "", l.seller[0].toUpperCase()), el("span", "", l.seller)),
-    el("p", "muted", `At ${l.where}${l.feeText ? ". Delivers" : ""}`), c.buy);
+    el("p", "muted", `At ${l.where}${l.feeText ? ". Delivered by " + l.courier : ""}`), c.buy);
   return c;
 }
 
@@ -593,12 +700,13 @@ function update(c, l) {
   c.data = l;
   const sold = l.stock < l.amount;
   c.classList.toggle("sold", sold);
-  c.badge.textContent = sold ? "SOLD OUT" : "x" + l.amount;
+  c.badge.textContent = l.buying ? "WANTED x" + l.amount : sold ? "SOLD OUT" : saleLeft(l) || "x" + l.amount;
+  c.querySelector(".price").replaceWith(priceTag(l));
   c.stockText.textContent = `Stock: ${l.stock}`;
   c.fill.style.width = Math.min(100, l.stock / (l.amount * 10) * 100) + "%";
   c.fill.className = l.stock < l.amount * 3 ? "low" : "";
-  c.buy.disabled = sold;
-  c.buy.textContent = sold ? "Out of stock" : "Order";
+  c.buy.disabled = false;
+  c.buy.textContent = l.buying ? "How to sell" : sold ? "Tell me when it is back" : "Add to cart";
 }
 
 // Cards are kept between refreshes, so only new ones animate in.
@@ -606,7 +714,7 @@ async function render() {
   const q = byId("search").value.toLowerCase(), sort = byId("sort").value;
   const types = await Promise.all(listings.map(l => kind(l.item)));
   const open = storeId(), player = byId("player").value;
-  const shown = listings.filter((l, i) => (l.name + " " + l.seller).toLowerCase().includes(q)
+  const shown = listings.filter((l, i) => (l.name + " " + l.seller + " " + l.info.join(" ")).toLowerCase().includes(q)
     && (!open || l.store === open) && (!player || l.seller === player)
     && (filter === "All" || (filter === "In stock" ? l.stock >= l.amount : types[i] === filter)));
   const worth = l => l.worth / l.amount;
@@ -708,10 +816,12 @@ function banner(s, clickable) {
   const body = el("canvas", "body");
   body.width = 16; body.height = 32;
   drawBody(body, s.skin);
-  const info = el("span", "info", el("h3", "", s.name), el("div", "", `by ${s.ownerName}`),
+  const title = el("h3", "", s.name);
+  title.style.color = { white: "#fff", gold: "#ffcf4a", red: "#ff7b6b", pink: "#ff9ed2", lime: "#8cf26b", aqua: "#6be8f2", violet: "#c39bff" }[s.titleColor];
+  const info = el("span", "info", title, el("div", "", `by ${s.ownerName}`),
     el("div", "stars", s.reviews ? `${stars(s.stars)} ${s.stars} (${s.reviews})` : "No reviews yet"));
   if (s.description) info.append(el("div", "muted", s.description));
-  if (s.feeText) info.append(el("div", "muted", `Delivers, fee: ${s.feeText}`));
+  if (s.feeText) info.append(el("div", "muted", `Delivered by ${s.courier}, fee: ${s.feeText}`));
   if (s.decor.length) info.append(el("span", "shelf", ...s.decor.map(i => icon(i, ""))));
   b.append(top, body, info);
   if (s.painting !== "none") {
@@ -742,10 +852,34 @@ function saleRow(s) {
     el("div", "", s.summary), el("div", "muted", `${s.storeName}${who}${s.delivery ? ", " + s.delivery : ""}`));
 }
 
+let tab = "reviews", shownSales = 5, decorated = "";
+function decorate(s) {
+  const key = s ? s.backdrop + s.effect : "";
+  if (key === decorated) return;
+  decorated = key;
+  document.body.style.backgroundImage = s?.backdrop ? `linear-gradient(#0008, #0008), ${block(s.backdrop)}` : "";
+  document.querySelectorAll(".drop").forEach(d => d.remove());
+  const symbol = { hearts: "\u2665", sparkles: "\u2726", snow: "\u2744", emeralds: "\u2666" }[s?.effect];
+  if (!symbol) return;
+  for (let i = 0; i < 18; i++) {
+    const d = el("span", "drop", symbol);
+    d.style.cssText = `left:${Math.random() * 100}vw;animation-delay:${-Math.random() * 7}s;font-size:${14 + Math.random() * 14}px;color:${{ hearts: "#ff7fb0", sparkles: "#ffe27a", snow: "#fff", emeralds: "#55d66b" }[s.effect]}`;
+    document.body.append(d);
+  }
+}
+
+// Five at a time, with a button for more.
+function salesList(list, count, more) {
+  if (!list.length) return [el("p", "muted", "No sales yet.")];
+  return [...list.slice(0, count).map(saleRow), ...(list.length > count ? [button("Load more", more)] : [])];
+}
+
 async function loadStore() {
   const id = storeId(), view = byId("store-view"), store = stores.find(s => s.id === id);
   view.hidden = !store;
+  decorate(store);
   byId("stores-section").hidden = !!id;
+  byId("extra").hidden = !!id;
   if (!store) return;
   // Do not redraw while the buyer is typing a review.
   if (view.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;
@@ -776,12 +910,23 @@ async function loadStore() {
       };
       reviews.append(form);
     } else reviews.append(el("p", "muted", "Collect an order from this store to review it."));
-    const history = el("div", "panel", el("h3", "", "Sales history"), ...data.sales.map(saleRow));
-    if (!data.sales.length) history.append(el("p", "muted", "No sales yet."));
+    const history = el("div", "panel");
+    const fill = () => history.replaceChildren(el("h3", "", "Sales history"), ...salesList(data.sales, shownSales, () => { shownSales += 5; fill(); }));
+    fill();
+    const tabs = el("div", "tabs");
+    const show = name => {
+      tab = name;
+      reviews.hidden = name !== "reviews";
+      history.hidden = name !== "history";
+      [...tabs.children].forEach((b, i) => b.classList.toggle("on", (i === 0) === (name === "reviews")));
+    };
+    tabs.append(button("Reviews", () => show("reviews")), button("Sales history", () => show("history")));
+    reviews.style.marginTop = history.style.marginTop = "0";
+    show(tab);
     const others = stores.filter(s => s.owner === store.owner && s.id !== id);
     view.replaceChildren(el("p", "", button("All stores", () => { location.hash = ""; })), banner(store),
       ...(others.length ? [el("p", "", `More from ${store.ownerName}: `, ...others.map(s => button(s.name, () => { location.hash = "store-" + s.id; })))] : []),
-      reviews, history);
+      ...(store.news ? [el("p", "news", store.news)] : []), el("p", "", ""), tabs, reviews, history);
   } catch { }
 }
 
@@ -793,7 +938,7 @@ function fillPlayers() {
   select.value = names.includes(keep) ? keep : "";
 }
 
-addEventListener("hashchange", () => { lastStore = ""; loadStore(); render(); if (storeId()) byId("store-view").scrollIntoView(); });
+addEventListener("hashchange", () => { lastStore = ""; tab = "reviews"; shownSales = 5; loadStore(); render(); if (storeId()) byId("store-view").scrollIntoView(); });
 
 // ---- account ----
 function drawFace(canvas, url) {
@@ -869,7 +1014,9 @@ byId("login").addEventListener("submit", async e => {
 });
 byId("history-btn").onclick = async () => {
   const list = await (await fetch("/api/history")).json();
-  byId("history").replaceChildren(...(list.length ? list.map(saleRow) : [el("p", "muted", "Nothing bought or sold yet.")]));
+  let count = 5;
+  const fill = () => byId("history").replaceChildren(...salesList(list, count, () => { count += 5; fill(); }));
+  fill();
   byId("account").close();
   byId("historybox").showModal();
 };
@@ -893,6 +1040,9 @@ byId("search").addEventListener("input", render);
 byId("sort").addEventListener("change", render);
 byId("player").addEventListener("change", render);
 
+saveCart();
+loadExtras();
+setInterval(loadExtras, 30000);
 mcFont();
 render();
 load();

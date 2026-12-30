@@ -19,8 +19,11 @@ final class Store {
     Material wall = Material.SPRUCE_PLANKS, awning = Material.RED_WOOL, stripe = Material.WHITE_WOOL;
     String painting = "none";
     final ItemStack[] decor = new ItemStack[DECOR];
-    Location delivery;          // where the golem sets off from, or null
-    boolean delivers;
+    String courier = "off";     // "off", "self" or a delivery company id
+    int split = 50;             // percent of the fee the company gets
+    boolean accepted;           // the company agreed to this split
+    String news = "", titleColor = "white", effect = "none";
+    Material backdrop;          // page background block, or null
     ItemStack fee = new ItemStack(Material.EMERALD);
     int feeAmount = 1;          // 0 = free for the buyer (the owner still pays the running cost)
 
@@ -30,20 +33,25 @@ final class Store {
         this.name = name;
     }
 
-    boolean offersDelivery() {
-        return delivers && delivery != null && delivery.getWorld() != null;
+    boolean offersDelivery(Companies companies) {
+        return courier.equals("self") || accepted && companies.get(courier) != null;
     }
 
-    /** Changes when the delivery fee changes. Empty when the store does not deliver. */
-    String feeKey() {
-        if (!offersDelivery()) return "";
-        if (feeAmount == 0) return "free";
-        return feeAmount + ":" + Base64.getEncoder().encodeToString(fee.serializeAsBytes());
+    /** Changes when any delivery term changes. Empty when the store does not deliver. */
+    String feeKey(Companies companies) {
+        if (!offersDelivery(companies)) return "";
+        return courier + ":" + split + ":" + feeAmount + ":" + Base64.getEncoder().encodeToString(fee.serializeAsBytes());
     }
 
-    String feeText() {
-        if (!offersDelivery()) return "";
+    String feeText(Companies companies) {
+        if (!offersDelivery(companies)) return "";
         return feeAmount == 0 ? "free" : feeAmount + " x " + CashierShop.name(fee);
+    }
+
+    /** Who does the delivering, as shown to buyers. */
+    String courierName(Companies companies) {
+        if (!offersDelivery(companies)) return "";
+        return courier.equals("self") ? "the shop owner" : companies.get(courier).name;
     }
 
     boolean hasDecor() { return Arrays.stream(decor).anyMatch(java.util.Objects::nonNull); }

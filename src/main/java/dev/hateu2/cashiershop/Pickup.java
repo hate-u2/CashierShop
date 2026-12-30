@@ -38,6 +38,8 @@ final class Pickup {
 
     private final Sales sales;
     private final Stores stores;
+    ShopStore shops;
+    Companies companies;
 
     Pickup(Orders orders, Accounts accounts, Values values, JavaPlugin plugin, Sales sales, Stores stores) {
         this.sales = sales;
@@ -81,108 +83,154 @@ final class Pickup {
         }
     }
 
-    /** Returns false when the player has nothing to pick up here. */
+    Shop shop(String id) {
+        return shops.all().stream().filter(s -> s.id.equals(id)).findFirst().orElse(null);
+    }
+
+    /** Everything the buyer ordered from the same store is collected at once. */
     boolean click(Player player, Shop shop) {
-        Orders.Order order = orders.open(player.getUniqueId(), shop.id);
-        if (order == null) return false;
+        Orders.Order here = orders.open(player.getUniqueId(), shop.id);
+        if (here == null) return false;
+        String page = stores.forShop(shop).id;
+        List<Orders.Order> all = orders.openOf(player.getUniqueId()).stream().filter(o -> {
+            Shop s = shop(o.shop);
+            return s != null && stores.forShop(s).id.equals(page);
+        }).toList();
         // Collecting at the cashier never costs a delivery fee.
-        collect(player, shop, order, null, 0);
+        collect(player, all, null, 0, false);
         return true;
     }
 
-    /** First click asks, second click trades. store != null means a delivery: fee and courier cost apply. */
-    void collect(Player player, Shop shop, Orders.Order order, Store store, int copper) {
-        if (!shop.ready() || !order.offer.equals(shop.offer())) {
-            orders.invalidate(shop.id, shop.ready() ? shop.offer() : null);
-            return;
+    /** Unconfirmed: first click asks, second click trades. store != null means a delivery. */
+    void collect(Player player, List<Orders.Order> list, Store store, int copper, boolean confirmed) {
+        for (Orders.Order order : list) {
+            Shop shop = shop(order.shop);
+            if (shop == null || !shop.ready() || !order.offer.equals(shop.offer())) {
+                orders.invalidate(order.shop, shop != null && shop.ready() ? shop.offer() : null);
+                return;
+            }
+            if (store != null && !order.fee.equals(store.feeKey(companies))) {
+                orders.toPickup(order);
+                say(player, "The delivery terms changed. Collect order #" + order.id + " at the cashier.", NamedTextColor.RED);
+                return;
+            }
         }
-        if (store != null && !order.fee.equals(store.feeKey())) {
-            orders.toPickup(order);
-            say(player, "The delivery fee changed. Collect order #" + order.id + " at the cashier.", NamedTextColor.RED);
-            return;
-        }
+        if (list.isEmpty()) return;
+        String key = list.stream().map(o -> o.id + "x" + o.qty).sorted().collect(java.util.stream.Collectors.joining(","));
         long now = System.currentTimeMillis();
         Confirm c = confirms.get(player.getUniqueId());
-        if (c == null || !c.order.equals(order.id) || c.until < now) {
-            confirms.put(player.getUniqueId(), new Confirm(order.id, now + 10_000));
-            say(player, "Order #" + order.id + ": " + order.summary + ". Click again to pay and collect.",
-                    NamedTextColor.YELLOW);
+        if (!confirmed && (c == null || !c.order.equals(key) || c.until < now)) {
+            confirms.put(player.getUniqueId(), new Confirm(key, now + 10_000));
+            for (Orders.Order o : list) say(player, "#" + o.id + ": " + o.summary, NamedTextColor.YELLOW);
+            say(player, "Click again to pay and collect everything.", NamedTextColor.GOLD);
             return;
         }
         confirms.remove(player.getUniqueId());
-        String problem = exchange(player, shop, order, store, copper);
+        String problem = exchange(player, list, store, copper);
         if (problem != null) say(player, problem, NamedTextColor.RED);
         else say(player, "Here is your order. Thanks for shopping!", NamedTextColor.GREEN);
     }
 
-    boolean ownerCanPay(Shop shop, int copper) {
-        if (!(shop.chest.getState() instanceof Chest chest)) return false;
-        return take(copy(chest.getInventory().getStorageContents()), new ItemStack(Material.COPPER_INGOT), copper);
+    boolean depotCanPay(Store store, int copper) {
+        Inventory depot = companies.depot(store.courier);
+        return depot != null && take(copy(depot.getStorageContents()), new ItemStack(Material.COPPER_INGOT), copper);
     }
 
     /** Works on copies first. Nothing changes unless every step fits. */
-    private String exchange(Player player, Shop shop, Orders.Order order, Store courier, int copper) {
-        Block block = shop.chest;
-        if (!(block.getState(false) instanceof Chest chest)) return "The shop chest is missing.";
-        Inventory stockInv = chest.getInventory();
-        ItemStack[] stock = copy(stockInv.getStorageContents());
+    private String exchange(Player player, List<Orders.Order> list, Store courier, int copper) {
+        Map<Inventory, ItemStack[]> chests = new java.util.LinkedHashMap<>();
+        Map<Block, Inventory> byBlock = new HashMap<>();
         ItemStack[] bag = copy(player.getInventory().getStorageContents());
+        List<ItemStack[]> boxes = new ArrayList<>();
+        ItemStack[] packed = new ItemStack[27 * 27];
 
-        if (!take(bag, shop.payment, shop.payAmount)) return "You do not have the payment with you.";
-        boolean fee = courier != null && courier.feeAmount > 0;
-        if (fee && !take(bag, courier.fee, courier.feeAmount)) return "You do not have the delivery fee with you.";
-        if (!take(stock, shop.item, shop.amount)) return "The shop is out of stock.";
-        // The owner's running cost is used up: this is what stops free delivery being abused.
-        if (courier != null && !take(stock, new ItemStack(Material.COPPER_INGOT), copper)) {
-            return "The shop has no copper to pay the courier (" + copper + " ingots).";
+        for (Orders.Order order : list) {
+            Shop shop = shop(order.shop);
+            if (!(shop.chest.getState(false) instanceof Chest chest)) return "A shop chest is missing.";
+            Inventory inv = byBlock.computeIfAbsent(shop.chest, b -> chest.getInventory());
+            ItemStack[] stock = chests.computeIfAbsent(inv, i -> copy(i.getStorageContents()));
+            int price = Orders.total(shop.payAmount, order.qty, order.off);
+            if (!take(bag, shop.payment, price)) return "You do not have all of the payment with you.";
+            if (!take(stock, shop.item, shop.amount * order.qty)) return "The shop is out of stock.";
+            for (ItemStack extra : shop.extras) {
+                int n = extra.getAmount() * order.qty;
+                if (!take(stock, extra, n)) return "The shop is out of a bundle item.";
+                if (!put(packed, extra, n)) return "That is too much for one trip.";
+            }
+            if (!put(stock, shop.payment, price)) return "A shop chest is full. Tell " + shop.ownerName + ".";
+            if (!put(packed, shop.item, shop.amount * order.qty)) return "That is too much for one trip.";
         }
-        ItemStack box = takeEmptyBox(stock);
-        if (box == null) return "The shop has no empty shulker box. Tell " + shop.ownerName + ".";
-        if (!put(stock, shop.payment, shop.payAmount)) return "The shop chest is full. Tell " + shop.ownerName + ".";
+        ItemStack[] first = chests.values().iterator().next();
+        String seller = shop(list.getFirst().shop).ownerName;
 
-        if (fee && !put(stock, courier.fee, courier.feeAmount)) return "The shop chest is full. Tell " + shop.ownerName + ".";
+        if (courier != null) {
+            boolean company = !courier.courier.equals("self");
+            Inventory depot = company ? companies.depot(courier.courier) : null;
+            if (company && depot == null) return "The delivery company has no depot chest.";
+            ItemStack[] till = company ? chests.computeIfAbsent(depot, i -> copy(i.getStorageContents())) : null;
+            if (courier.feeAmount > 0) {
+                if (!take(bag, courier.fee, courier.feeAmount)) return "You do not have the delivery fee with you.";
+                int share = company ? courier.feeAmount * courier.split / 100 : 0;
+                if (share > 0 && !put(till, courier.fee, share)) return "The delivery depot is full.";
+                if (!put(first, courier.fee, courier.feeAmount - share)) return "The shop chest is full. Tell " + seller + ".";
+            }
+            if (copper > 0 && !take(till, new ItemStack(Material.COPPER_INGOT), copper)) {
+                return "The delivery company has no copper for the golem (" + copper + " ingots).";
+            }
+        }
 
-        BlockStateMeta meta = (BlockStateMeta) box.getItemMeta();
-        ShulkerBox inside = (ShulkerBox) meta.getBlockState();
-        ItemStack[] contents = new ItemStack[27];
-        if (!put(contents, shop.item, shop.amount)) return "The order does not fit in a shulker box.";
-        inside.getInventory().setContents(contents);
-        meta.setBlockState(inside);
-        box.setItemMeta(meta);
-        if (!put(bag, box, 1)) return "Free up an inventory slot first.";
+        // One shulker box per 27 slots of goods, not one per order.
+        for (int from = 0; from < packed.length && packed[from] != null; from += 27) {
+            ItemStack box = null;
+            for (ItemStack[] stock : chests.values()) if ((box = takeEmptyBox(stock)) != null) break;
+            if (box == null) return "The shop needs more empty shulker boxes. Tell " + seller + ".";
+            BlockStateMeta meta = (BlockStateMeta) box.getItemMeta();
+            ShulkerBox inside = (ShulkerBox) meta.getBlockState();
+            inside.getInventory().setContents(java.util.Arrays.copyOfRange(packed, from, from + 27));
+            meta.setBlockState(inside);
+            box.setItemMeta(meta);
+            if (!put(bag, box, 1)) return "Free up more inventory slots first.";
+        }
 
         try {
-            journal("BEGIN", player, shop, order); // no log, no trade
+            for (Orders.Order o : list) journal("BEGIN", player, shop(o.shop), o); // no log, no trade
         } catch (IOException e) {
             plugin.getLogger().severe("Could not write trades.log: " + e.getMessage());
             return "Could not save the trade, tell an admin.";
         }
-        orders.complete(order); // first, so a save error stops the trade before items move
-        stockInv.setStorageContents(stock);
+        list.forEach(orders::complete); // first, so a save error stops the trade before items move
+        chests.forEach(Inventory::setStorageContents);
         player.getInventory().setStorageContents(bag);
         // Write inventories to disk right away to keep the crash window small.
         player.saveData();
-        if (plugin.getConfig().getBoolean("save-world-after-pickup", true)) block.getWorld().save();
-        try {
-            journal("DONE", player, shop, order);
-            accounts.addSpent(player.getUniqueId(), values.of(shop.payment, shop.payAmount));
-            Store page = stores.forShop(shop);
-            sales.add(new Sales.Sale(System.currentTimeMillis(), order.id, page.id, page.name, shop.owner,
-                    shop.ownerName, player.getUniqueId(), player.getName(), order.summary,
-                    courier == null ? "" : "delivered, fee " + courier.feeText() + ", courier cost " + copper + " copper"));
-        } catch (IOException e) {
-            plugin.getLogger().severe("Trade " + order.id + " happened but was not fully recorded: " + e.getMessage());
+        if (plugin.getConfig().getBoolean("save-world-after-pickup", true)) {
+            byBlock.keySet().stream().map(Block::getWorld).distinct().forEach(org.bukkit.World::save);
+        }
+        for (Orders.Order order : list) {
+            Shop shop = shop(order.shop);
+            try {
+                journal("DONE", player, shop, order);
+                accounts.addSpent(player.getUniqueId(), values.of(shop.payment, Orders.total(shop.payAmount, order.qty, order.off)));
+                Store page = stores.forShop(shop);
+                sales.add(new Sales.Sale(System.currentTimeMillis(), order.id, page.id, page.name, shop.owner,
+                        shop.ownerName, player.getUniqueId(), player.getName(), order.summary,
+                        courier == null ? "" : "delivered by " + courier.courierName(companies) + " in "
+                                + Math.max(1, (System.currentTimeMillis() - order.created) / 60_000) + " min, fee "
+                                + courier.feeText(companies) + ", company share " + (courier.courier.equals("self") ? 0 : courier.split) + "%"));
+            } catch (IOException e) {
+                plugin.getLogger().severe("Trade " + order.id + " happened but was not fully recorded: " + e.getMessage());
+            }
         }
         return null;
     }
 
-    private static ItemStack[] copy(ItemStack[] from) {
+    static ItemStack[] copy(ItemStack[] from) {
         ItemStack[] to = new ItemStack[from.length];
         for (int i = 0; i < from.length; i++) to[i] = from[i] == null ? null : from[i].clone();
         return to;
     }
 
-    private static boolean take(ItemStack[] slots, ItemStack like, int amount) {
+    static boolean take(ItemStack[] slots, ItemStack like, int amount) {
         for (int i = 0; i < slots.length && amount > 0; i++) {
             if (slots[i] == null || !slots[i].isSimilar(like)) continue;
             int used = Math.min(amount, slots[i].getAmount());
@@ -193,7 +241,7 @@ final class Pickup {
         return amount == 0;
     }
 
-    private static boolean put(ItemStack[] slots, ItemStack like, int amount) {
+    static boolean put(ItemStack[] slots, ItemStack like, int amount) {
         for (ItemStack slot : slots) {
             if (slot == null || !slot.isSimilar(like)) continue;
             int added = Math.max(0, Math.min(amount, slot.getMaxStackSize() - slot.getAmount()));

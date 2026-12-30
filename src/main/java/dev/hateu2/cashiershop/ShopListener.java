@@ -43,6 +43,8 @@ final class ShopListener implements Listener {
     private final Stores stores;
     private final NamespacedKey placerKey;
 
+    Features features;
+
     ShopListener(JavaPlugin plugin, ShopStore store, Stores stores) {
         this.stores = stores;
         this.plugin = plugin;
@@ -101,6 +103,8 @@ final class ShopListener implements Listener {
             if (e.getHand() != EquipmentSlot.HAND) return;
             if (shop.owner.equals(player.getUniqueId())) {
                 player.openInventory(new SetupGui(shop, stores).getInventory());
+            } else if (shop.buying && shop.ready()) {
+                features.sell(player, shop);
             } else if (shop.ready()) {
                 player.sendMessage(shop.item.effectiveName()
                         .append(Component.text(" x" + shop.amount + " costs x" + shop.payAmount + " "))

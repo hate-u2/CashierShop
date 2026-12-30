@@ -22,6 +22,9 @@ import org.bukkit.util.Vector;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -35,9 +38,11 @@ final class Delivery implements Listener {
     private enum Phase { LEAVING, TRAVEL, ARRIVING, WAITING }
 
     private static final class Trip {
-        Orders.Order order;
-        Shop shop;
+        String key;
+        UUID buyer;
+        List<Orders.Order> orders;
         Store store;
+        Location from;
         Phase phase;
         CopperGolem golem;
         Location rift;
@@ -53,6 +58,7 @@ final class Delivery implements Listener {
     private final ShopStore shops;
     private final Stores stores;
     private final Pickup pickup;
+    Companies companies;
     private final NamespacedKey key;
     private final Map<String, Trip> trips = new HashMap<>();
 
@@ -75,35 +81,44 @@ final class Delivery implements Listener {
         trips.clear();
     }
 
-    /** Sends a golem for every delivery order whose buyer is online. */
+    /** One golem per buyer and store, only for companies that switched golems on. */
     private void dispatch() {
+        Map<String, List<Orders.Order>> groups = new LinkedHashMap<>();
         for (Orders.Order o : orders.deliveries()) {
-            Player buyer = Bukkit.getPlayer(o.buyer);
-            if (trips.containsKey(o.id) || buyer == null) continue;
-            Shop shop = shops.all().stream().filter(s -> s.id.equals(o.shop)).findFirst().orElse(null);
+            Shop shop = pickup.shop(o.shop);
             Store store = shop == null ? null : stores.get(shop.store);
-            if (store == null || !o.fee.equals(store.feeKey())) {
+            if (store == null || !o.fee.equals(store.feeKey(companies))) {
                 fail(o, "The store changed its delivery terms.");
                 continue;
             }
-            if (!pickup.ownerCanPay(shop, cost(store, buyer))) {
-                fail(o, "The shop cannot pay the courier right now.");
-                continue;
+            groups.computeIfAbsent(o.buyer + " " + store.id, k -> new ArrayList<>()).add(o);
+        }
+        for (var group : groups.entrySet()) {
+            List<Orders.Order> list = group.getValue();
+            Store store = stores.get(pickup.shop(list.getFirst().shop).store);
+            Companies.Company company = companies.get(store.courier);
+            Player buyer = Bukkit.getPlayer(list.getFirst().buyer);
+            Location from = company == null ? null : company.location();
+            if (buyer == null || from == null || !company.auto || trips.containsKey(group.getKey())) continue;
+            if (!pickup.depotCanPay(store, cost(from, buyer))) {
+                if (company.warn()) companies.tell(company, "Your depot needs copper ingots to send golems.");
+                continue; // stays open, so it can still be delivered by hand
             }
             Trip t = new Trip();
-            t.order = o;
-            t.shop = shop;
+            t.key = group.getKey();
+            t.buyer = buyer.getUniqueId();
+            t.orders = list;
             t.store = store;
-            t.travel = travelTicks(store.delivery, buyer.getLocation());
-            trips.put(o.id, t);
-            Location from = store.delivery;
+            t.from = from;
+            t.travel = travelTicks(from, buyer.getLocation());
+            trips.put(t.key, t);
             if (from.getWorld().isChunkLoaded(from.getBlockX() >> 4, from.getBlockZ() >> 4)) {
                 t.phase = Phase.LEAVING;
                 t.golem = spawn(from);
             } else {
                 t.phase = Phase.TRAVEL; // nobody is there to watch
             }
-            say(buyer, "Your order #" + o.id + " is on the way, about " + (t.travel / 20 + 1) + " seconds.", NamedTextColor.GOLD);
+            say(buyer, "Your delivery from " + company.name + " is on the way, about " + (t.travel / 20 + 1) + " seconds.", NamedTextColor.GOLD);
         }
     }
 
@@ -115,9 +130,8 @@ final class Delivery implements Listener {
         return (int) (Math.min(seconds, plugin.getConfig().getDouble("delivery.max-seconds", 600)) * 20);
     }
 
-    /** Copper ingots the owner pays per delivery: a base amount plus one for every so many blocks. */
-    private int cost(Store store, Player buyer) {
-        Location from = store.delivery;
+    /** Copper ingots the company pays per golem trip. */
+    private int cost(Location from, Player buyer) {
         double distance = from.getWorld().equals(buyer.getWorld()) ? from.distance(buyer.getLocation())
                 : plugin.getConfig().getDouble("delivery.other-world-blocks", 2000);
         int per = Math.max(1, plugin.getConfig().getInt("delivery.blocks-per-extra-copper", 250));
@@ -129,8 +143,8 @@ final class Delivery implements Listener {
         Set<Trip> done = new HashSet<>();
         for (Trip t : trips.values()) {
             t.age++;
-            Player buyer = Bukkit.getPlayer(t.order.buyer);
-            if (t.order.state != Orders.State.OPEN || !t.order.delivery || buyer == null) {
+            Player buyer = Bukkit.getPlayer(t.buyer);
+            if (t.orders.stream().anyMatch(o -> o.state != Orders.State.OPEN || !o.delivery) || buyer == null) {
                 done.add(t); // cancelled, collected at the cashier, or logged off (it restarts on join)
                 continue;
             }
@@ -146,7 +160,7 @@ final class Delivery implements Listener {
                 }
                 case WAITING -> {
                     if (++t.waited > 20 * plugin.getConfig().getInt("delivery.wait-seconds", 60)) {
-                        fail(t.order, "You did not collect from the courier.");
+                        t.orders.forEach(o -> fail(o, "You did not collect from the courier."));
                         done.add(t);
                     } else if (t.age % 100 == 1) {
                         if (!alive(t) || !t.golem.getWorld().equals(buyer.getWorld())
@@ -163,7 +177,7 @@ final class Delivery implements Listener {
         for (Trip t : done) {
             if (alive(t)) rift(t.golem.getLocation());
             removeGolem(t);
-            trips.remove(t.order.id);
+            trips.remove(t.key);
         }
     }
 
@@ -175,7 +189,7 @@ final class Delivery implements Listener {
         Location here = t.golem.getLocation();
         if (t.rift == null) {
             boolean sameWorld = here.getWorld().equals(buyer.getWorld());
-            double gone = here.distance(t.store.delivery);
+            double gone = here.distance(t.from);
             if (sameWorld && here.distanceSquared(buyer.getLocation()) <= 6) {
                 next(t, Phase.WAITING);
             } else if (gone >= plugin.getConfig().getInt("delivery.rift-after-blocks", 30) || t.age > 260) {
@@ -287,11 +301,11 @@ final class Delivery implements Listener {
         Player player = e.getPlayer();
         Trip t = trips.values().stream().filter(x -> x.golem != null
                 && x.golem.getUniqueId().equals(e.getRightClicked().getUniqueId())).findFirst().orElse(null);
-        if (t == null || !t.order.buyer.equals(player.getUniqueId())) {
+        if (t == null || !t.buyer.equals(player.getUniqueId())) {
             say(player, "This delivery is for someone else.", NamedTextColor.RED);
             return;
         }
-        pickup.collect(player, t.shop, t.order, t.store, cost(t.store, player));
+        pickup.collect(player, t.orders, t.store, cost(t.from, player), false);
     }
 
     @EventHandler

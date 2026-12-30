@@ -4,7 +4,7 @@ Paper 26.3 plugin with chest shops and a built-in website.
 
 ## Build and run
 1. Needs JDK 25 and Gradle 9.1 or newer. In this folder: `gradle build`
-2. Copy `build/libs/CashierShop-0.7.0.jar` into the server's `plugins` folder and start the server.
+2. Copy `build/libs/CashierShop-0.9.0.jar` into the server's `plugins` folder and start the server.
 3. Open https://localhost:8001 on the same PC. The certificate is self-made, so click past the warning once.
 
 ## Make a shop
@@ -24,7 +24,21 @@ Link Discord in game with `/discord link`. On the website type your Minecraft na
 Keep an empty shulker box in the shop chest. Order on the website, then right-click the cashier twice with the payment.
 
 ## Delivery
-In `/store`: stand by your shop and set the delivery section, set the fee, switch delivery on. Keep copper ingots in each shop chest: every delivery uses some up (more for longer trips). Buyers choose "Order with delivery", stay online, and right-click the golem twice with price plus fee. Nothing is taken until then. If they do not collect in time, the order moves to the cashier.
+In `/store`, click Delivery: off, by hand (you deliver), or a delivery company. Set the fee and the company's share; the company must accept that share.
+Companies: `/delivery create <name>`, look at a chest and `/delivery depot`, then `/delivery accept` (click the offer, or `/delivery requests`). `/delivery auto` switches golems on; they use copper from the depot.
+By hand: `/delivery jobs`, walk to the buyer, `/delivery hand <order>`; the buyer clicks to pay.
+
+## Cart
+Orders from one store are packed into as few shulker boxes as possible.
+
+## Extras
+Look at your shop sign or chest:
+- `/shopset bundle add` adds the stack in your hand to what one purchase includes; `bundle clear` empties it.
+- `/shopset sale <percent> <hours>` or `sale off`.
+- `/shopset coupon <code> <percent>` or `coupon off`.
+- `/shopset buy` switches to a buy order: the left item is what you want, the right is what you pay. Keep the payment in the chest.
+
+Owners are warned about low stock. The website has restock alerts, company ratings and a weekly leaderboard (set `leaderboard-channel-id` to post it on Discord).
 
 ## Reviews and history
 Buyers who collected an order can leave one review per store. Sales are kept in `sales.log`. Only the buyer and seller see the buyer's name. Sales from before 0.6.0 are not listed.

@@ -1,5 +1,5 @@
 name: CashierShop
-version: 0.7.0
+version: 0.9.0
 main: dev.hateu2.cashiershop.CashierShop
 api-version: '26.3'
 author: hateu2
@@ -10,6 +10,10 @@ commands:
   store:
     description: Manage and decorate your store pages
     usage: /store
+  delivery:
+    description: Run a delivery company and deliver orders
+  shopset:
+    description: Bundles, sales, coupons and buy orders for the shop you look at
   value:
     description: Emerald value of the item you hold (just for fun)
 permissions:

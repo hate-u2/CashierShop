@@ -29,6 +29,9 @@ save-world-after-pickup: true
 
 max-stores-per-player: 5
 
+# Discord channel id for the weekly leaderboard post. Empty = no post.
+leaderboard-channel-id: ""
+
 # Copper golem delivery. The owner pays copper ingots from the shop chest for every delivery,
 # even when delivery is free for the buyer.
 delivery:

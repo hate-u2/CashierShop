@@ -77,15 +77,26 @@ final class ShopStore {
         for (Shop shop : bySign.values()) {
             Block c = shop.chest;
             if (shop.item == null || !isLoaded(c)) continue;
-            int count = 0;
-            if (c.getState() instanceof Chest chest) {
-                Inventory inv = chest.getInventory();
-                for (ItemStack stack : inv.getContents()) {
-                    if (stack != null && stack.isSimilar(shop.item)) count += stack.getAmount();
-                }
+            if (!(c.getState() instanceof Chest chest)) { shop.stock = 0; continue; }
+            Inventory inv = chest.getInventory();
+            if (shop.buying) { // how much it can still afford
+                shop.stock = shop.payment == null ? 0 : count(inv, shop.payment) / shop.payAmount * shop.amount;
+                continue;
+            }
+            int count = count(inv, shop.item);
+            for (ItemStack extra : shop.extras) {
+                count = Math.min(count, count(inv, extra) / extra.getAmount() * shop.amount);
             }
             shop.stock = count;
         }
+    }
+
+    static int count(Inventory inv, ItemStack like) {
+        int n = 0;
+        for (ItemStack stack : inv.getStorageContents()) {
+            if (stack != null && stack.isSimilar(like)) n += stack.getAmount();
+        }
+        return n;
     }
 
     private static boolean isLoaded(Block b) {
@@ -133,6 +144,12 @@ final class ShopStore {
             shop.amount = s.getInt("amount", 1);
             shop.payAmount = s.getInt("pay-amount", 1);
             shop.stock = s.getInt("stock", 0);
+            for (String text : s.getStringList("extras")) shop.extras.add(decode(text));
+            shop.salePercent = s.getInt("sale");
+            shop.saleUntil = s.getLong("sale-until");
+            shop.coupon = s.getString("coupon", "");
+            shop.couponPercent = s.getInt("coupon-percent");
+            shop.buying = s.getBoolean("buying");
             String cashier = s.getString("cashier");
             if (cashier != null) shop.cashier = UUID.fromString(cashier);
             bySign.put(shop.sign, shop);
@@ -159,6 +176,12 @@ final class ShopStore {
             s.set("amount", shop.amount);
             s.set("pay-amount", shop.payAmount);
             s.set("stock", shop.stock);
+            s.set("extras", shop.extras.stream().map(ShopStore::encode).toList());
+            s.set("sale", shop.salePercent);
+            s.set("sale-until", shop.saleUntil);
+            s.set("coupon", shop.coupon);
+            s.set("coupon-percent", shop.couponPercent);
+            s.set("buying", shop.buying);
             s.set("cashier", shop.cashier == null ? null : shop.cashier.toString());
         }
         try {

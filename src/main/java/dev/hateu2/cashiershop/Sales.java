@@ -52,7 +52,7 @@ public final class Sales {
     }
 
     public synchronized boolean bought(UUID buyer, String store) {
-        return sales.stream().anyMatch(s -> s.buyer.equals(buyer) && s.store.equals(store));
+        return sales.stream().anyMatch(s -> s.buyer.equals(buyer) && s.store.equals(store) && !s.delivery.equals("buy order"));
     }
 
     private static String clean(String s) { return s.replaceAll("[\t\r\n]+", " "); }

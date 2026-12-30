@@ -12,6 +12,26 @@ public final class Discord {
 
     Discord(Logger log) { this.log = log; }
 
+    boolean post(String channel, String message) {
+        try {
+            var srv = org.bukkit.Bukkit.getPluginManager().getPlugin("DiscordSRV");
+            if (srv == null || !srv.isEnabled()) return false;
+            Class<?> util = Class.forName("github.scarsz.discordsrv.util.DiscordUtil", true, srv.getClass().getClassLoader());
+            Object target = util.getMethod("getTextChannelById", String.class).invoke(null, channel);
+            if (target == null) return false;
+            for (Method m : util.getMethods()) {
+                if (m.getName().equals("sendMessage") && m.getParameterCount() == 2
+                        && m.getParameterTypes()[0].isInstance(target) && m.getParameterTypes()[1] == String.class) {
+                    m.invoke(null, target, message);
+                    return true;
+                }
+            }
+        } catch (ReflectiveOperationException | LinkageError e) {
+            log.warning("Could not post to Discord: " + e);
+        }
+        return false;
+    }
+
     Result send(UUID player, String message) {
         try {
             var srv = org.bukkit.Bukkit.getPluginManager().getPlugin("DiscordSRV");

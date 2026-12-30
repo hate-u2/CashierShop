@@ -18,13 +18,15 @@ import java.util.function.LongSupplier;
 /** All orders. No Bukkit, every method is safe from any thread. Open orders reserve stock. */
 public final class Orders {
     private static final long LIFE = 3 * 24 * 3_600_000L, HISTORY = 7 * 24 * 3_600_000L;
-    private static final int MAX_OPEN = 5;
+    private static final int MAX_OPEN = 27, MAX_SETS = 64;
 
     public enum State { OPEN, DONE, CANCELLED, EXPIRED }
 
     public static final class Order {
         public String id, shop, offer, summary;
         public boolean delivery;
+        public int off; // percent discount locked in when ordering
+        public int qty = 1; // how many times the offer was bought
         public String fee = ""; // delivery terms agreed when ordering
         public UUID buyer;
         public long created;
@@ -48,6 +50,8 @@ public final class Orders {
             o.id = key.substring(0, key.length() - 5);
             o.delivery = Boolean.parseBoolean(p.getProperty(o.id + ".delivery"));
             o.fee = p.getProperty(o.id + ".fee", "");
+            o.off = Integer.parseInt(p.getProperty(o.id + ".off", "0"));
+            o.qty = Integer.parseInt(p.getProperty(o.id + ".qty", "1"));
             o.shop = p.getProperty(o.id + ".shop");
             o.offer = p.getProperty(o.id + ".offer");
             o.summary = p.getProperty(o.id + ".summary");
@@ -60,33 +64,48 @@ public final class Orders {
         orders.sort(Comparator.comparingLong(o -> o.created));
     }
 
+    public static int total(int price, int qty, int off) {
+        return (int) (((long) price * qty * (100 - off) + 99) / 100);
+    }
+
     public synchronized int reserved(String shop, int amountPerOrder) {
-        return amountPerOrder * (int) orders.stream()
-                .filter(o -> o.state == State.OPEN && o.shop.equals(shop)).count();
+        return amountPerOrder * orders.stream()
+                .filter(o -> o.state == State.OPEN && o.shop.equals(shop)).mapToInt(o -> o.qty).sum();
     }
 
     /** Returns an error message, or null when the order was placed. */
-    public synchronized String place(UUID buyer, Listing l, boolean delivery) {
+    public synchronized String place(UUID buyer, Listing l, int qty, boolean delivery, int off) {
         expire();
-        if (orders.stream().filter(o -> o.state == State.OPEN && o.buyer.equals(buyer)).count() >= MAX_OPEN) {
-            return "You already have " + MAX_OPEN + " open orders";
-        }
+        if (qty < 1 || qty > MAX_SETS) return "Pick between 1 and " + MAX_SETS;
         if (delivery && l.fee().isEmpty()) return "That store does not deliver";
-        if (delivery && orders.stream().anyMatch(o -> o.state == State.OPEN && o.delivery && o.buyer.equals(buyer))) {
-            return "You already have a delivery on the way";
+        if (l.stock() - reserved(l.id(), l.amount()) < (long) l.amount() * qty) return "Out of stock";
+        String fee = delivery ? l.fee() : "";
+        // Buying the same thing again grows the order instead of making a second one.
+        Order o = orders.stream().filter(x -> x.state == State.OPEN && x.buyer.equals(buyer) && x.shop.equals(l.id())
+                && x.offer.equals(l.offer()) && x.delivery == delivery && x.off == off && x.fee.equals(fee)).findFirst().orElse(null);
+        if (o == null) {
+            if (orders.stream().filter(x -> x.state == State.OPEN && x.buyer.equals(buyer)).count() >= MAX_OPEN) {
+                return "You already have " + MAX_OPEN + " open orders";
+            }
+            o = new Order();
+            o.id = UUID.randomUUID().toString().substring(0, 8);
+            o.delivery = delivery;
+            o.fee = fee;
+            o.buyer = buyer;
+            o.shop = l.id();
+            o.offer = l.offer();
+            o.qty = 0;
+            o.off = off;
+            orders.add(o);
+        } else if (o.qty + qty > MAX_SETS) {
+            return "At most " + MAX_SETS + " of one offer";
         }
-        if (l.stock() - reserved(l.id(), l.amount()) < l.amount()) return "Out of stock";
-        Order o = new Order();
-        o.id = UUID.randomUUID().toString().substring(0, 8);
-        o.delivery = delivery;
-        o.fee = delivery ? l.fee() : "";
-        o.buyer = buyer;
-        o.shop = l.id();
-        o.offer = l.offer();
-        o.summary = l.amount() + " x " + l.name() + " for " + l.payAmount() + " x " + l.payName()
-                + " from " + l.seller() + " at " + l.where() + (delivery ? " (delivery, fee " + l.feeText() + ")" : "");
+        o.qty += qty;
+        o.summary = (long) l.amount() * o.qty + " x " + l.name() + " for " + total(l.payAmount(), o.qty, off) + " x "
+                + l.payName() + l.bundleText() + (off > 0 ? " (" + off + "% off)" : "") + " from " + l.seller() + " at " + l.where()
+                + (delivery ? " (delivery by " + l.courier() + ", fee " + l.feeText() + ")" : "");
         o.created = clock.getAsLong();
-        orders.add(o);
+        o.notified = false;
         save();
         return null;
     }
@@ -121,6 +140,11 @@ public final class Orders {
         o.state = State.DONE;
         o.notified = true;
         save();
+    }
+
+    public synchronized List<Order> openOf(UUID buyer) {
+        expire();
+        return orders.stream().filter(o -> o.state == State.OPEN && o.buyer.equals(buyer)).toList();
     }
 
     /** The buyer's oldest open order at a shop, or null. */
@@ -202,6 +226,8 @@ public final class Orders {
         for (Order o : orders) {
             p.setProperty(o.id + ".delivery", Boolean.toString(o.delivery));
             p.setProperty(o.id + ".fee", o.fee);
+            p.setProperty(o.id + ".off", Integer.toString(o.off));
+            p.setProperty(o.id + ".qty", Integer.toString(o.qty));
             p.setProperty(o.id + ".shop", o.shop);
             p.setProperty(o.id + ".offer", o.offer);
             p.setProperty(o.id + ".summary", o.summary);
