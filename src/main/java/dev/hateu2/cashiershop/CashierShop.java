@@ -71,6 +71,8 @@ public final class CashierShop extends JavaPlugin implements Listener {
         features = new Features(this, store, orders, companies, sales, new Discord(getLogger()));
         getCommand("shopset").setExecutor(features);
         cashiers.features = features;
+        Hints hints = new Hints(stores, orders, companies);
+        for (String name : List.of("cashier", "store", "value", "delivery", "shopset")) getCommand(name).setTabCompleter(hints);
         shopListener.features = features;
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(storeGui, this);

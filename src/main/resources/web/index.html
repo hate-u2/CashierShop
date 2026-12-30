@@ -123,6 +123,11 @@ dialog form.login { display: grid; gap: 10px; margin-top: 12px; }
 .drop { position: fixed; top: -30px; pointer-events: none; z-index: 1; animation: fall 7s linear infinite; }
 @keyframes fall { to { transform: translateY(110vh) rotate(200deg); } }
 #done { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 45; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; width: max-content; max-width: 94vw; background: #111f; border: 3px solid var(--gold); padding: 10px 14px; }
+#helpbox { width: min(720px, calc(100vw - 24px)); max-height: 85vh; }
+#helpbox details { background: #0008; border: 2px solid #000; padding: 8px 12px; margin-top: 8px; }
+#helpbox summary { cursor: pointer; font-weight: 800; color: var(--gold); }
+#helpbox li { margin: 4px 0; }
+#helpbox code { background: #000; color: #ffffa0; padding: 1px 5px; overflow-wrap: anywhere; }
 #error { color: #ff8a7a; min-height: 1.5em; margin: 10px 0 0; }
 #toast { position: fixed; right: 16px; top: 76px; z-index: 40; display: grid; gap: 8px; }
 .toast { display: flex; align-items: center; gap: 10px; background: #111e; border: 3px solid #555; padding: 12px 16px; font-weight: 700; max-width: 320px; animation: slide .35s both; }
@@ -142,6 +147,7 @@ dialog form.login { display: grid; gap: 10px; margin-top: 12px; }
 <body>
 <nav><div class="wrap">
   <a class="brand" href="#top"><img alt="" src="__ASSETS__/textures/item/emerald.png"><span data-mc="3">The Market</span></a>
+  <button class="btn" id="help-btn">Help</button>
   <button class="btn" id="cart-btn">Cart</button>
   <button class="btn" id="orders-btn" hidden>My orders</button>
   <button class="btn" id="account-btn">Log in</button>
@@ -195,6 +201,87 @@ dialog form.login { display: grid; gap: 10px; margin-top: 12px; }
 
 <dialog id="detail"></dialog>
 <dialog id="cartbox"></dialog>
+<dialog id="helpbox"><button class="btn close" data-close>X</button><h2>Help</h2>
+<p class="muted">Pick a topic. In game, type a command and press Tab to see hints. Words in &lt; &gt; are things you fill in.</p>
+
+<details open><summary>Getting started</summary><ol>
+<li>Join the server once, then type <code>/discord link</code> in game and follow the steps.</li>
+<li>Press <b>Log in</b> here, type your Minecraft name, and enter the 6 digit code the bot sends you on Discord. Allow direct messages.</li>
+</ol></details>
+
+<details><summary>Buying</summary><ul>
+<li>Press <b>Add to cart</b> on anything you want, then open <b>Cart</b> to change amounts or enter a coupon.</li>
+<li>Choose pickup or delivery. The stock is held for 3 days and you get a receipt in game.</li>
+<li>Pickup: bring the payment to the shop's cashier and right-click it twice. Orders from one store are packed together in shulker boxes.</li>
+<li><b>My orders</b> shows your orders and lets you cancel open ones.</li>
+<li>Sold out? Press <b>Tell me when it is back</b>.</li>
+<li>After collecting from a store you can review it on its page.</li>
+</ul></details>
+
+<details><summary>Delivery</summary><ul>
+<li>The delivery fee is paid once per store. Stay online until your order arrives.</li>
+<li>Golem courier: right-click the copper golem twice with the price and fee on you. If you do not collect in time, the order moves to the cashier.</li>
+<li>Delivery by hand: click the chat message from your driver to pay and receive.</li>
+<li>After a company delivers to you, you can rate it under <b>Delivery companies</b>.</li>
+</ul></details>
+
+<details><summary>Making a shop</summary><ol>
+<li>Place a chest yourself and put your stock in it.</li>
+<li>Put a sign on the chest, type <code>[shop]</code> and close the sign.</li>
+<li>Right-click the sign. Put the item you sell on the left and the price on the right, set the amounts, pick a store page, then press the emerald block.</li>
+<li>Stand next to the shop, look at the sign or chest and type <code>/cashier</code> to place the cashier.</li>
+<li>Keep empty shulker boxes in the chest, or buyers cannot collect.</li>
+<li>Break the sign or chest to remove the shop.</li>
+</ol></details>
+
+<details><summary>Bundles, sales, coupons and buy orders</summary>
+<p>Look at your own shop sign or chest, then type:</p><ul>
+<li><code>/shopset bundle add</code> adds the stack in your hand to every purchase.</li>
+<li><code>/shopset bundle clear</code> removes the extra items.</li>
+<li><code>/shopset sale &lt;percent&gt; &lt;hours&gt;</code> starts a timed discount. <code>/shopset sale off</code> ends it.</li>
+<li><code>/shopset coupon &lt;code&gt; &lt;percent&gt;</code> makes a discount code (3 to 16 letters or numbers). <code>/shopset coupon off</code> removes it.</li>
+<li><code>/shopset buy</code> switches between selling and buying. For a buy order, left is what you want and right is what you pay. Keep the payment in the chest.</li>
+<li>A sale and a coupon do not add up. The buyer gets the bigger one.</li>
+<li>To sell to a buy order, bring the item and right-click the sign or cashier twice.</li>
+</ul></details>
+
+<details><summary>Your store page</summary><ul>
+<li><code>/store</code> opens your stores. Change the look, shelf items, painting, title colour, background, effect and delivery there.</li>
+<li><code>/store name &lt;text&gt;</code> renames the store you picked (up to 32 characters).</li>
+<li><code>/store desc &lt;text&gt;</code> sets its description (up to 140).</li>
+<li><code>/store news &lt;text&gt;</code> sets an announcement (up to 140). <code>/store news off</code> removes it.</li>
+<li>Delivery button: off, by hand, or a company. Set the fee and the company's share. The company has to accept.</li>
+</ul></details>
+
+<details><summary>Delivery companies and drivers</summary><ul>
+<li><code>/delivery help</code> lists the delivery commands.</li>
+<li><code>/delivery create &lt;name&gt;</code> starts a company (one each).</li>
+<li><code>/delivery depot</code> while looking at a chest sets your depot. Your share of fees goes there.</li>
+<li><code>/delivery auto</code> turns golem couriers on or off. They use copper ingots from the depot.</li>
+<li><code>/delivery requests</code> shows stores waiting for your answer.</li>
+<li><code>/delivery accept &lt;store&gt; &lt;share&gt;</code> accepts a store's offer. Clicking the offer in chat fills this in.</li>
+<li><code>/delivery drop &lt;store&gt;</code> stops delivering for a store.</li>
+<li><code>/delivery jobs</code> lists orders you can deliver and where the buyer is.</li>
+<li><code>/delivery hand &lt;order&gt;</code> hands an order over. Stand within 6 blocks of the buyer. Shop owners who deliver by hand use this too.</li>
+<li><code>/delivery pay</code> is for the buyer, and runs when they click your message.</li>
+</ul></details>
+
+<details><summary>Other</summary><ul>
+<li><code>/value</code> shows the emerald value of the item you hold. It is just for fun.</li>
+<li>Owners get a warning when stock or shulker boxes run low.</li>
+<li>The <b>Sales history</b> tab on a store page shows its sales. Your own are under your account button.</li>
+</ul></details>
+
+<details><summary>Server operators</summary>
+<p><code>/cashiershop</code> or <code>/cshop</code>, followed by:</p><ul>
+<li><code>help</code>, <code>info</code></li>
+<li><code>reload [all|config|shops|web]</code></li>
+<li><code>shop list [player]</code>, <code>shop info</code>, <code>shop remove</code></li>
+<li><code>store list</code>, <code>store edit &lt;id&gt;</code>, <code>store delete &lt;id&gt;</code></li>
+<li><code>order list</code>, <code>order cancel &lt;id&gt;</code>, <code>order topickup &lt;id&gt;</code></li>
+<li><code>review remove &lt;store&gt; &lt;player&gt;</code></li>
+</ul></details>
+</dialog>
 <div id="done" hidden><b>Are you done shopping?</b><button class="btn" id="done-yes">Yes, check out</button><button class="btn" id="done-no">Keep shopping</button></div>
 <dialog id="orderbox"><button class="btn close" data-close>X</button><h2>My orders</h2><div id="orders"></div></dialog>
 <dialog id="account">
@@ -614,6 +701,7 @@ async function checkout(delivery) {
   loadOrders(); load();
 }
 byId("cart-btn").onclick = () => showCart();
+byId("help-btn").onclick = () => byId("helpbox").showModal();
 byId("done-yes").onclick = () => { byId("done").hidden = true; showCart(); };
 byId("done-no").onclick = () => { byId("done").hidden = true; };
 

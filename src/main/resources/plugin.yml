@@ -1,5 +1,5 @@
 name: CashierShop
-version: 0.9.0
+version: 0.9.1
 main: dev.hateu2.cashiershop.CashierShop
 api-version: '26.3'
 author: hateu2
@@ -7,15 +7,19 @@ softdepend: [DiscordSRV]
 commands:
   cashier:
     description: Place the cashier for your shop
+    usage: /cashier
   store:
     description: Manage and decorate your store pages
     usage: /store
   delivery:
     description: Run a delivery company and deliver orders
+    usage: /delivery help
   shopset:
     description: Bundles, sales, coupons and buy orders for the shop you look at
+    usage: /shopset <bundle|sale|coupon|buy>
   value:
     description: Emerald value of the item you hold (just for fun)
+    usage: /value
 permissions:
   cashiershop.admin:
     description: Use /cashiershop

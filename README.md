@@ -4,7 +4,7 @@ Paper 26.3 plugin with chest shops and a built-in website.
 
 ## Build and run
 1. Needs JDK 25 and Gradle 9.1 or newer. In this folder: `gradle build`
-2. Copy `build/libs/CashierShop-0.9.0.jar` into the server's `plugins` folder and start the server.
+2. Copy `build/libs/CashierShop-0.9.1.jar` into the server's `plugins` folder and start the server.
 3. Open https://localhost:8001 on the same PC. The certificate is self-made, so click past the warning once.
 
 ## Make a shop

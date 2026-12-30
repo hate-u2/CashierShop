@@ -115,7 +115,7 @@ final class Companies implements CommandExecutor, Listener {
                 String name = args.length < 2 ? "" : String.join(" ", List.of(args).subList(1, args.length)).strip();
                 if (mine != null) say(p, "You already run " + mine.name + ".", NamedTextColor.RED);
                 else if (companies.values().stream().anyMatch(c -> c.name.equalsIgnoreCase(name))) say(p, "That name is taken.", NamedTextColor.RED);
-                else if (name.isEmpty() || name.length() > 32) say(p, "/delivery create <name, up to 32 letters>", NamedTextColor.RED);
+                else if (name.isEmpty() || name.startsWith("<") || name.length() > 32) say(p, "/delivery create <name, up to 32 letters>", NamedTextColor.RED);
                 else {
                     Company c = new Company();
                     c.id = UUID.randomUUID().toString().substring(0, 8);
@@ -180,7 +180,7 @@ final class Companies implements CommandExecutor, Listener {
     }
 
     /** The store of an open delivery order that this player may deliver, or null. */
-    private Store job(Player driver, Orders.Order o) {
+    Store job(Player driver, Orders.Order o) {
         Shop shop = pickup.shop(o.shop);
         Store s = shop == null ? null : stores.get(shop.store);
         if (s == null || !s.offersDelivery(this)) return null;

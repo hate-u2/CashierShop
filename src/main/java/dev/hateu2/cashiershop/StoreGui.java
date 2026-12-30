@@ -72,7 +72,7 @@ final class StoreGui implements CommandExecutor, Listener {
         }
         String text = String.join(" ", List.of(args).subList(1, args.length)).strip();
         int max = name ? 32 : 140;
-        if (text.isEmpty() || text.length() > max) {
+        if (text.isEmpty() || text.startsWith("<") || text.length() > max) {
             say(player, "Use 1 to " + max + " characters.", NamedTextColor.RED);
             return true;
         }
