@@ -1,0 +1,18 @@
+name: CashierShop
+version: 0.7.0
+main: dev.hateu2.cashiershop.CashierShop
+api-version: '26.3'
+author: hateu2
+softdepend: [DiscordSRV]
+commands:
+  cashier:
+    description: Place the cashier for your shop
+  store:
+    description: Manage and decorate your store pages
+    usage: /store
+  value:
+    description: Emerald value of the item you hold (just for fun)
+permissions:
+  cashiershop.admin:
+    description: Use /cashiershop
+    default: op

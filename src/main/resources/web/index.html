@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Market</title>
+<style>
+:root { --tex: "__ASSETS__/textures"; --gold: #ffcf4a; --green: #55d66b; --ink: #f6ead2; --muted: #c3ad8b; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; color: var(--ink); font: 15px/1.5 system-ui, sans-serif; overflow-x: hidden;
+  background: linear-gradient(#0000 0, #0b0705cc 100%), url("__ASSETS__/textures/block/dark_oak_planks.png") 0 0/64px; background-color: #24170d; }
+img, canvas { image-rendering: pixelated; }
+[hidden] { display: none !important; }
+h1, h2, h3 { margin: 0; }
+canvas.mc { display: block; max-width: 100%; height: auto; filter: drop-shadow(3px 3px 0 #0009); }
+.wrap { max-width: 1180px; margin: auto; padding: 0 20px; }
+
+/* Minecraft's own button, stretched the way the game does it */
+.btn { font: 700 14px system-ui, sans-serif; color: #fff; text-shadow: 2px 2px 0 #333; cursor: pointer; min-height: 40px; padding: 0 16px;
+  border: 6px solid transparent; border-image: url("__ASSETS__/textures/gui/sprites/widget/button.png") 3 fill / 6px; background: none;
+  image-rendering: pixelated; transition: transform .1s; }
+.btn:hover:not(:disabled), .btn:focus-visible, .btn.on { border-image-source: url("__ASSETS__/textures/gui/sprites/widget/button_highlighted.png"); color: #ffffa0; }
+.btn:active:not(:disabled) { transform: translateY(2px); }
+.btn:disabled { cursor: default; color: #aaa; border-image-source: url("__ASSETS__/textures/gui/sprites/widget/button_disabled.png"); }
+input, select { font: inherit; color: #fff; background: #000; border: 2px solid #a0a0a0; padding: 9px 12px; width: 100%; }
+input:focus, select:focus { border-color: #fff; outline: none; }
+
+nav { position: sticky; top: 0; z-index: 20; background: url("__ASSETS__/textures/block/deepslate_tiles.png") 0 0/48px; border-bottom: 4px solid #000a; box-shadow: 0 6px 20px #0008; }
+nav .wrap { display: flex; align-items: center; gap: 14px; padding-top: 10px; padding-bottom: 10px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; margin-right: auto; color: inherit; text-decoration: none; }
+.brand img { width: 36px; height: 36px; animation: bob 2.4s ease-in-out infinite; }
+#account-btn { display: flex; align-items: center; gap: 8px; }
+.face { width: 24px; height: 24px; }
+
+header { position: relative; text-align: center; overflow: hidden; padding: 70px 20px 56px;
+  background: linear-gradient(#0003, #000a), url("__ASSETS__/textures/block/spruce_planks.png") 0 0/64px; }
+.awning { position: absolute; inset: 0 0 auto; height: 40px; }
+.awning, .awning::after { background: url("__ASSETS__/textures/block/white_wool.png") 0 0/32px; animation: none; }
+.awning::before, .awning::after { content: ""; position: absolute; inset: 0; }
+.awning::before { background: url("__ASSETS__/textures/block/red_wool.png") 0 0/32px; z-index: 1;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 48px, #0000 48px 96px); mask: repeating-linear-gradient(90deg, #000 0 48px, #0000 48px 96px); }
+.awning::after { top: 100%; bottom: -18px; z-index: 2; background: url("__ASSETS__/textures/block/red_wool.png") 0 0/32px;
+  -webkit-mask: radial-gradient(24px 18px at 24px 0, #000 98%, #0000) 0 0/96px 100%; mask: radial-gradient(24px 18px at 24px 0, #000 98%, #0000) 0 0/96px 100%; }
+.title { display: flex; justify-content: center; margin: 16px 0 14px; animation: drop .9s cubic-bezier(.2,1.6,.4,1) both; }
+header p { margin: 0 auto 24px; max-width: 540px; font-size: 17px; }
+.stats { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; margin-top: 30px; }
+.stat { background: #0009; border: 3px solid #000; box-shadow: inset 0 0 0 2px #ffffff30; padding: 10px 22px; min-width: 130px; }
+.stat b { display: block; font-size: 26px; color: var(--gold); }
+.lantern { position: absolute; top: 56px; width: 56px; transform-origin: top center; animation: sway 3.5s ease-in-out infinite alternate; filter: drop-shadow(0 0 22px #ffb13baa); }
+.lantern.l { left: 6%; } .lantern.r { right: 6%; animation-delay: -1.7s; }
+.painting { position: absolute; bottom: 30px; border: 6px solid #3a2412; box-shadow: 0 8px 16px #0009; width: 96px; }
+.painting.l { left: 3%; } .painting.r { right: 3%; }
+
+.ticker { overflow: hidden; border-block: 4px solid #000a; background: url("__ASSETS__/textures/block/stripped_spruce_log.png") 0 0/48px; padding: 8px 0; }
+.ticker div { display: flex; width: max-content; animation: scroll 30s linear infinite; }
+.ticker span { display: flex; align-items: center; gap: 8px; margin: 0 26px; font-weight: 700; text-shadow: 2px 2px 0 #000; white-space: nowrap; }
+.ticker img { width: 28px; height: 28px; }
+
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 34px 0 22px; }
+.toolbar select { width: auto; margin-left: auto; }
+.toolbar select + select { margin-left: 0; }
+#stores { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); margin-top: 20px; }
+.banner { position: relative; display: flex; align-items: flex-end; gap: 14px; min-height: 180px; padding: 42px 14px 14px; border: 4px solid #000; color: var(--ink); text-align: left; font: inherit; width: 100%; background-size: 48px; overflow: hidden; }
+button.banner { cursor: pointer; }
+button.banner:hover, button.banner:focus-visible { border-color: var(--gold); }
+.banner .top { position: absolute; inset: 0 0 auto; height: 28px; display: flex; }
+.banner .top i { flex: 1; background-size: 32px; }
+.banner canvas.body { width: 56px; height: 112px; flex: none; }
+.banner .info { background: #000b; padding: 8px 12px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.banner h3 { font-size: 20px; }
+.banner .art { position: absolute; right: 12px; top: 36px; width: 56px; max-height: 80px; object-fit: contain; border: 4px solid #3a2412; }
+.shelf { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.shelf img { width: 28px; height: 28px; }
+.panel { background: #000b; border: 4px solid #000; padding: 16px; margin-top: 18px; }
+.panel form { display: grid; gap: 8px; margin-top: 10px; }
+.stars { color: var(--gold); }
+#list { display: grid; gap: 22px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); min-height: 200px; }
+.card { position: relative; display: flex; flex-direction: column; background: #2b1c10f2; border: 4px solid #000; padding: 14px;
+  box-shadow: inset 0 0 0 3px #7a5530, 0 8px 0 #0007; animation: rise .55s cubic-bezier(.2,1.3,.4,1) both; transition: transform .2s, box-shadow .2s; }
+.card:hover { transform: translateY(-8px); box-shadow: inset 0 0 0 3px var(--gold), 0 18px 24px #000a; }
+.stage { color: var(--ink); image-rendering: pixelated; position: relative; display: grid; place-items: center; height: 150px; border: 0; cursor: pointer; overflow: hidden;
+  background: radial-gradient(circle, #ffd98a55, #0000 68%), url("__ASSETS__/textures/gui/sprites/container/slot.png") center/100% 100%; }
+.stage img { width: 92px; height: 92px; filter: drop-shadow(0 10px 6px #0008); animation: bob 3s ease-in-out infinite; }
+.card:hover .stage img { animation-duration: 1.1s; }
+.stage::after { content: ""; position: absolute; top: -50%; bottom: -50%; width: 40px; left: -80px; background: #ffffff55; transform: rotate(20deg); }
+.card:hover .stage::after { left: 130%; transition: left .6s; }
+.badge { position: absolute; top: 6px; right: 6px; z-index: 1; background: #000c; padding: 1px 8px; font-weight: 700; }
+.card h3 { font-size: 17px; margin: 12px 0 8px; overflow-wrap: anywhere; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.price { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; color: var(--gold); }
+.price img, .small { width: 26px; height: 26px; vertical-align: middle; }
+.muted { color: var(--muted); font-size: 13px; }
+.bar { height: 8px; background: #000; margin: 4px 0 10px; }
+.bar i { display: block; height: 100%; background: var(--green); transition: width .6s; }
+.bar i.low { background: var(--gold); }
+.seller { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+.seller b { display: grid; place-items: center; width: 26px; height: 26px; background: #000a; border: 2px solid var(--gold); }
+.card .btn { margin-top: auto; width: 100%; }
+.card.sold .stage img { filter: grayscale(1); animation: none; }
+.empty { grid-column: 1/-1; text-align: center; padding: 50px; background: #0008; }
+.empty img { width: 64px; height: 64px; animation: bob 2s ease-in-out infinite; }
+
+.steps { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin: 22px 0 60px; }
+.step { background: #0009; border: 4px solid #000; padding: 20px; text-align: center; }
+.step img { width: 56px; height: 56px; margin-bottom: 8px; }
+.section-title { margin-top: 70px; display: flex; justify-content: center; }
+footer { text-align: center; padding: 26px; background: url("__ASSETS__/textures/block/deepslate_tiles.png") 0 0/48px; color: var(--muted); }
+
+dialog { color: var(--ink); background: #2b1c10; border: 4px solid #000; box-shadow: inset 0 0 0 3px #7a5530, 0 20px 60px #000; padding: 26px; width: min(430px, calc(100vw - 24px)); }
+dialog[open] { animation: pop .3s cubic-bezier(.2,1.5,.4,1); }
+dialog::backdrop { background: #000b; backdrop-filter: blur(4px); }
+dialog .close { float: right; min-height: 32px; padding: 0 8px; }
+dialog form.login { display: grid; gap: 10px; margin-top: 12px; }
+.digits { display: flex; justify-content: center; gap: 8px; margin: 14px 0; }
+.digits b { font-size: 34px; width: 56px; text-align: center; background: #000; border: 2px solid #a0a0a0; animation: rise .4s both; }
+.order { border-top: 2px solid #ffffff20; padding: 10px 0; }
+.order .tag { font-weight: 800; color: var(--green); }
+#error { color: #ff8a7a; min-height: 1.5em; margin: 10px 0 0; }
+#toast { position: fixed; right: 16px; top: 76px; z-index: 40; display: grid; gap: 8px; }
+.toast { display: flex; align-items: center; gap: 10px; background: #111e; border: 3px solid #555; padding: 12px 16px; font-weight: 700; max-width: 320px; animation: slide .35s both; }
+.fx { position: fixed; pointer-events: none; width: 26px; z-index: 50; }
+
+@keyframes bob { 50% { transform: translateY(-8px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(40px) scale(.92); } }
+@keyframes drop { from { opacity: 0; transform: translateY(-80px); } }
+@keyframes sway { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+@keyframes scroll { to { transform: translateX(-50%); } }
+@keyframes pop { from { opacity: 0; transform: scale(.85); } }
+@keyframes slide { from { opacity: 0; transform: translateX(60px); } }
+@media (max-width: 800px) { .painting, .lantern { display: none; } .toolbar select { width: 100%; margin: 0; } }
+@media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="#top"><img alt="" src="__ASSETS__/textures/item/emerald.png"><span data-mc="3">The Market</span></a>
+  <button class="btn" id="orders-btn" hidden>My orders</button>
+  <button class="btn" id="account-btn">Log in</button>
+</div></nav>
+
+<header id="top">
+  <div class="awning"></div>
+  <img class="lantern l" alt="" src="__ASSETS__/textures/item/lantern.png">
+  <img class="lantern r" alt="" src="__ASSETS__/textures/item/lantern.png">
+  <img class="painting l" alt="" src="__ASSETS__/textures/painting/wanderer.png">
+  <img class="painting r" alt="" src="__ASSETS__/textures/painting/graham.png">
+  <h1 class="title"><span data-mc="8">The Market</span></h1>
+  <p>Shops built by players, open day and night. Order here, then collect from the shop's cashier in a shulker box.</p>
+  <a href="#shop"><button class="btn">Browse the shops</button></a>
+  <div class="stats">
+    <div class="stat"><b id="n-shops">0</b>listings</div>
+    <div class="stat"><b id="n-stock">0</b>items in stock</div>
+    <div class="stat"><b id="n-sellers">0</b>sellers</div>
+  </div>
+</header>
+<div class="ticker" id="ticker" hidden><div></div></div>
+
+<main class="wrap">
+  <section id="store-view" hidden></section>
+  <section id="stores-section"><h2 class="section-title"><span data-mc="4">Stores</span></h2><div id="stores"></div></section>
+  <div class="toolbar" id="shop">
+    <input id="search" type="search" placeholder="Search for an item or seller..." aria-label="Search">
+    <span id="chips"></span>
+    <select id="sort" aria-label="Sort">
+      <option value="stock">Most stock</option><option value="cheap">Lowest worth</option>
+      <option value="dear">Highest worth</option><option value="name">Name A-Z</option><option value="player">Player A-Z</option>
+    </select>
+    <select id="player" aria-label="Show one player">
+      <option value="">All players</option>
+    </select>
+  </div>
+  <div id="list"></div>
+
+  <h2 class="section-title"><span data-mc="4">How it works</span></h2>
+  <div class="steps">
+    <div class="step"><img alt="" src="__ASSETS__/textures/item/name_tag.png"><h3>1. Log in with Discord</h3><p>Type your Minecraft name and enter the code sent to your Discord.</p></div>
+    <div class="step"><img alt="" src="__ASSETS__/textures/item/emerald.png"><h3>2. Order</h3><p>Pick an offer. The stock is held for you for 3 days and you get a receipt.</p></div>
+    <div class="step"><img alt="" src="__ASSETS__/textures/item/bundle.png"><h3>3. Collect</h3><p>Bring the payment to the cashier, or pay the copper golem that brings it to you. Right-click twice.</p></div>
+  </div>
+</main>
+<footer>Emeralds on this site are just for fun. Every price is set by the shop owner.</footer>
+
+<dialog id="detail"></dialog>
+<dialog id="orderbox"><button class="btn close" data-close>X</button><h2>My orders</h2><div id="orders"></div></dialog>
+<dialog id="account">
+  <button class="btn close" data-close>X</button>
+  <h2>Your account</h2>
+  <form class="login" id="login">
+    <input name="name" placeholder="Your Minecraft name" autocomplete="username" required>
+    <input name="code" placeholder="6 digit code from Discord" inputmode="numeric" maxlength="6" autocomplete="one-time-code" hidden>
+    <button class="btn" id="login-go">Send code to my Discord</button>
+    <p class="muted">Link Discord first: type /discord link in game.</p>
+  </form>
+  <div id="me" hidden>
+    <p><canvas class="face" id="face" width="8" height="8" hidden></canvas> <span id="who"></span></p>
+    <p id="spent"></p>
+    <button class="btn" id="history-btn">Sales and purchases</button> <button class="btn" id="logout">Log out</button>
+  </div>
+  <p id="error" role="alert"></p>
+</dialog>
+<dialog id="historybox"><button class="btn close" data-close>X</button><h2>Sales and purchases</h2><div id="history"></div></dialog>
+<div id="toast" aria-live="polite"></div>
+
+<script>
+const ASSETS = "__ASSETS__";
+const cache = new Map();
+async function fetchJson(path, left = 3) {
+  try {
+    const r = await fetch(ASSETS + path);
+    if (r.ok) return r.json();
+    if (r.status === 404) return null;
+  } catch { }
+  if (!left) return null;
+  await new Promise(done => setTimeout(done, 1000));
+  return fetchJson(path, left - 1);
+}
+const json = path => {
+  if (!cache.has(path)) cache.set(path, fetchJson(path));
+  return cache.get(path);
+};
+const strip = id => id.replace(/^minecraft:/, "");
+
+// ---- item pictures, built only from the game's own model and texture files ----
+const images = new Map();
+function image(path) {
+  if (!images.has(path)) images.set(path, new Promise(done => {
+    const attempt = left => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => done(img);
+      img.onerror = () => left ? setTimeout(() => attempt(left - 1), 1000) : done(null);
+      img.src = ASSETS + path;
+    };
+    attempt(3);
+  }));
+  return images.get(path);
+}
+
+// Picks what the inventory would show from an items/<id>.json definition.
+function pick(node) {
+  if (!node) return null;
+  if (node.type === "minecraft:model" || node.type === "minecraft:special") return node;
+  if (node.property === "minecraft:display_context") {
+    const gui = node.cases?.find(c => [].concat(c.when).includes("gui"));
+    return pick(gui ? gui.model : node.fallback);
+  }
+  return pick(node.fallback || node.on_false || node.models?.[0] || node.entries?.[0]?.model || node.cases?.[0]?.model);
+}
+
+// Follows model parents; the child's textures, elements and rotation win.
+async function loadModel(id) {
+  const out = { textures: {}, elements: null, rotation: null };
+  while (id && !strip(id).startsWith("builtin/")) {
+    const data = await json(`/models/${strip(id)}.json`);
+    if (!data) break;
+    for (const [k, v] of Object.entries(data.textures || {})) out.textures[k] ??= v.sprite ?? v;
+    out.elements ??= data.elements;
+    out.rotation ??= data.display?.gui?.rotation;
+    id = data.parent;
+  }
+  return out;
+}
+
+async function tintColor(tint) {
+  if (!tint) return null;
+  if (tint.type === "minecraft:grass") {
+    const map = await image("/textures/colormap/grass.png");
+    if (!map) return null;
+    const c = document.createElement("canvas").getContext("2d");
+    c.drawImage(map, Math.floor((1 - tint.temperature) * 255),
+      Math.floor((1 - tint.downfall * tint.temperature) * 255), 1, 1, 0, 0, 1, 1);
+    const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+    return `rgb(${r},${g},${b})`;
+  }
+  const value = tint.value ?? tint.default;
+  return typeof value === "number" ? "#" + (value & 0xffffff).toString(16).padStart(6, "0") : null;
+}
+
+// Cuts a pixel rectangle (may run backwards = mirrored), then tints and shades it.
+function tile(img, x1, y1, x2, y2, color, shade) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(Math.abs(x2 - x1)));
+  c.height = Math.max(1, Math.round(Math.abs(y2 - y1)));
+  const g = c.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  const paint = () => {
+    g.save();
+    g.translate(x2 < x1 ? c.width : 0, y2 < y1 ? c.height : 0);
+    g.scale(x2 < x1 ? -1 : 1, y2 < y1 ? -1 : 1);
+    g.drawImage(img, Math.min(x1, x2), Math.min(y1, y2), c.width, c.height, 0, 0, c.width, c.height);
+    g.restore();
+  };
+  paint();
+  const dark = Math.round(255 * shade);
+  for (const fill of [color, shade < 1 ? `rgb(${dark},${dark},${dark})` : null]) {
+    if (!fill) continue;
+    g.globalCompositeOperation = "multiply";
+    g.fillStyle = fill;
+    g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = "destination-in";
+    paint();
+    g.globalCompositeOperation = "source-over";
+  }
+  return c;
+}
+
+function turn([x, y, z], axis, degrees) {
+  const a = degrees * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  if (axis === "x") return [x, y * c - z * s, y * s + z * c];
+  if (axis === "y") return [x * c + z * s, y, -x * s + z * c];
+  return [x * c - y * s, x * s + y * c, z];
+}
+
+// Per face: corners (top-left, top-right, bottom-right, bottom-left) and the default uv.
+const FACES = {
+  north: (a, b) => [[[b[0],b[1],a[2]], [a[0],b[1],a[2]], [a[0],a[1],a[2]], [b[0],a[1],a[2]]], [16-b[0],16-b[1],16-a[0],16-a[1]]],
+  south: (a, b) => [[[a[0],b[1],b[2]], [b[0],b[1],b[2]], [b[0],a[1],b[2]], [a[0],a[1],b[2]]], [a[0],16-b[1],b[0],16-a[1]]],
+  west:  (a, b) => [[[a[0],b[1],a[2]], [a[0],b[1],b[2]], [a[0],a[1],b[2]], [a[0],a[1],a[2]]], [a[2],16-b[1],b[2],16-a[1]]],
+  east:  (a, b) => [[[b[0],b[1],b[2]], [b[0],b[1],a[2]], [b[0],a[1],a[2]], [b[0],a[1],b[2]]], [16-b[2],16-b[1],16-a[2],16-a[1]]],
+  up:    (a, b) => [[[a[0],b[1],a[2]], [b[0],b[1],a[2]], [b[0],b[1],b[2]], [a[0],b[1],b[2]]], [a[0],a[2],b[0],b[2]]],
+  down:  (a, b) => [[[a[0],a[1],b[2]], [b[0],a[1],b[2]], [b[0],a[1],a[2]], [a[0],a[1],a[2]]], [a[0],16-b[2],b[0],16-a[2]]],
+};
+
+// Draws box elements the way the inventory angles them.
+async function drawElements(elements, textures, rotation, tints) {
+  const faces = [];
+  const view = p => turn(turn(p.map(v => v - 8), "y", rotation[1]), "x", rotation[0]);
+  for (const el of elements) {
+    for (const [side, face] of Object.entries(el.faces || {})) {
+      let ref = face.texture;
+      for (let i = 0; i < 8 && ref?.startsWith("#"); i++) ref = textures[ref.slice(1)];
+      if (!ref || ref.startsWith("#")) continue;
+      let [corners, uv] = FACES[side](el.from, el.to);
+      const r = el.rotation;
+      if (r?.axis) corners = corners.map(p => turn(p.map((v, i) => v - r.origin[i]), r.axis, r.angle).map((v, i) => v + r.origin[i]));
+      const p = corners.map(view);
+      // Screen-space winding tells whether the face points at the viewer.
+      const u = [p[1][0] - p[0][0], p[1][1] - p[0][1]], v = [p[3][0] - p[0][0], p[3][1] - p[0][1]];
+      if (u[0] * v[1] - u[1] * v[0] >= -0.001) continue;
+      faces.push({ p, ref, uv: face.uv || uv, turns: (face.rotation || 0) / 90, tint: face.tintindex,
+        shade: side === "up" ? 1 : (p[0][0] + p[1][0] < 0 ? 0.8 : 0.6), depth: p.reduce((s, q) => s + q[2], 0) / 4 });
+    }
+  }
+  if (!faces.length) return null;
+  faces.sort((a, b) => a.depth - b.depth);
+  // Fit whatever is visible into the picture.
+  const xs = faces.flatMap(f => f.p.map(q => q[0])), ys = faces.flatMap(f => f.p.map(q => q[1]));
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const scale = 94 / Math.max(maxX - minX, maxY - minY);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 96;
+  const g = canvas.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  const screen = q => [48 + (q[0] - (minX + maxX) / 2) * scale, 48 - (q[1] - (minY + maxY) / 2) * scale];
+  for (const f of faces) {
+    const img = await image(`/textures/${strip(f.ref)}.png`);
+    if (!img) return null; // better no picture than a broken one
+    // uv is in 16ths of one frame; animated textures are tall strips of frames.
+    const sx = img.width / 16, sy = (img.height > img.width && img.height % img.width === 0 ? img.width : img.height) / 16;
+    const cut = tile(img, f.uv[0] * sx, f.uv[1] * sy, f.uv[2] * sx, f.uv[3] * sy,
+      f.tint >= 0 ? await tintColor(tints?.[f.tint]) : null, f.shade);
+    const corner = i => screen(f.p[(i + f.turns) % 4]);
+    const tl = corner(0), tr = corner(1), bl = corner(3);
+    g.setTransform(tr[0] - tl[0], tr[1] - tl[1], bl[0] - tl[0], bl[1] - tl[1], tl[0], tl[1]);
+    g.drawImage(cut, 0, 0, 1.01, 1.01);
+  }
+  return canvas.toDataURL();
+}
+
+// Chests, heads and shields have no model file, so their boxes are laid out on the entity texture.
+function box(from, to, u, v, tex, flipped) {
+  const [w, h, d] = to.map((n, i) => n - from[i]);
+  const rect = (x, y, rw, rh, flip) => {
+    const r = flip ? [x + rw, y + rh, x, y] : [x, y, x + rw, y + rh];
+    return { texture: "#t", uv: r.map(n => n * 16 / tex) };
+  };
+  return { from, to, faces: {
+    up: rect(flipped ? u + d + w : u + d, v, w, d),
+    down: rect(flipped ? u + d : u + d + w, v, w, d),
+    west: rect(u, v + d, d, h, flipped),
+    north: rect(flipped ? u + 2 * d + w : u + d, v + d, w, h, flipped),
+    east: rect(u + d + w, v + d, d, h, flipped),
+    south: rect(flipped ? u + d : u + 2 * d + w, v + d, w, h, flipped),
+  } };
+}
+
+async function drawSpecial(node) {
+  const kind = node.model.type, base = await loadModel(node.base);
+  if (kind === "minecraft:chest") {
+    return drawElements([box([1, 0, 1], [15, 10, 15], 0, 19, 64, true), box([1, 9, 1], [15, 14, 15], 0, 0, 64, true),
+      box([7, 7, 15], [9, 11, 16], 0, 0, 64, true)],
+      { t: `entity/chest/${strip(node.model.texture)}` }, base.rotation || [30, 45, 0]);
+  }
+  if (kind === "minecraft:head" || kind === "minecraft:player_head") {
+    const skin = { skeleton: "skeleton/skeleton", wither_skeleton: "skeleton/wither_skeleton",
+      zombie: "zombie/zombie", creeper: "creeper/creeper", player: "player/wide/steve" }[node.model.kind || "player"];
+    if (!skin) return null;
+    // These head textures are 64 wide; uv rows are scaled by their real height in drawHead.
+    const img = await image(`/textures/entity/${skin}.png`);
+    if (!img) return null;
+    const head = box([4, 0, 4], [12, 8, 12], 0, 0, 64, false);
+    for (const f of Object.values(head.faces)) { f.uv[1] *= 64 / img.height; f.uv[3] *= 64 / img.height; }
+    // The face of a head is on the "north" area of the sheet; show it towards the viewer.
+    [head.faces.north, head.faces.south] = [head.faces.south, head.faces.north];
+    return drawElements([head], { t: `entity/${skin}` }, base.rotation || [30, 45, 0]);
+  }
+  if (kind === "minecraft:shield") {
+    return drawElements([box([2, -3, 7], [14, 19, 8], 0, 0, 64, false)],
+      { t: "entity/shield/shield_base_nopattern" }, [10, 20, 0]);
+  }
+  return null; // banners, beds and the rest: name only, never a made-up picture
+}
+
+async function drawFlat(textures, tints) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 96;
+  const g = canvas.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  let drawn = false;
+  for (let i = 0; i < 5; i++) {
+    const ref = textures["layer" + i];
+    const img = ref && await image(`/textures/${strip(ref)}.png`);
+    if (!img) continue;
+    const size = Math.min(img.width, img.height); // first frame of animations
+    g.drawImage(tile(img, 0, 0, size, size, await tintColor(tints?.[i]), 1), 0, 0, 96, 96);
+    drawn = true;
+  }
+  return drawn ? canvas.toDataURL() : null;
+}
+
+const pictures = new Map();
+function texture(item) {
+  if (!pictures.has(item)) pictures.set(item, (async () => {
+    const node = pick((await json(`/items/${item}.json`))?.model);
+    if (!node) return null;
+    if (node.type === "minecraft:special") return drawSpecial(node);
+    const model = await loadModel(node.model);
+    return model.elements
+      ? drawElements(model.elements, model.textures, model.rotation || [30, 225, 0], node.tints)
+      : drawFlat(model.textures, node.tints);
+  })().catch(() => null));
+  return pictures.get(item);
+}
+
+function icon(item, cls) {
+  const img = document.createElement("img");
+  img.className = cls;
+  img.alt = item.replaceAll("_", " ");
+  texture(item).then(url => { if (url) img.src = url; });
+  return img;
+}
+
+const byId = id => document.getElementById(id);
+function el(tag, cls, ...kids) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids);
+  return e;
+}
+function button(text, onclick) {
+  const b = el("button", "btn", text);
+  b.onclick = onclick;
+  return b;
+}
+
+// Headings in the game's own font, cut from font/ascii.png (16x16 grid of 8x8 letters).
+async function mcFont() {
+  const sheet = await image("/textures/font/ascii.png");
+  if (!sheet) return; // plain text stays
+  const cell = sheet.width / 16, probe = document.createElement("canvas").getContext("2d");
+  probe.canvas.width = probe.canvas.height = sheet.width;
+  probe.drawImage(sheet, 0, 0);
+  const width = code => {
+    if (code === 32) return cell / 2;
+    const d = probe.getImageData(code % 16 * cell, Math.floor(code / 16) * cell, cell, cell).data;
+    for (let x = cell - 1; x >= 0; x--)
+      for (let y = 0; y < cell; y++) if (d[(y * cell + x) * 4 + 3]) return x + 1;
+    return cell / 2;
+  };
+  for (const node of document.querySelectorAll("[data-mc]")) {
+    const text = node.textContent, codes = [...text].map(c => c.charCodeAt(0)), scale = +node.dataset.mc;
+    const widths = codes.map(width), canvas = el("canvas", "mc");
+    canvas.width = widths.reduce((s, w) => s + w + 1, 0) * scale;
+    canvas.height = cell * scale;
+    const g = canvas.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    let x = 0;
+    codes.forEach((c, i) => {
+      g.drawImage(sheet, c % 16 * cell, Math.floor(c / 16) * cell, widths[i], cell, x * scale, 0, widths[i] * scale, cell * scale);
+      x += widths[i] + 1;
+    });
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", text);
+    node.replaceChildren(canvas);
+  }
+}
+
+function toast(text, item = "emerald") {
+  const t = el("div", "toast", icon(item, "small"), text);
+  byId("toast").append(t);
+  setTimeout(() => t.remove(), 4500);
+}
+
+function burst(from) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const r = from.getBoundingClientRect();
+  for (let i = 0; i < 16; i++) {
+    const p = el("img", "fx");
+    p.src = ASSETS + "/textures/item/emerald.png";
+    p.alt = "";
+    p.style.left = r.left + r.width / 2 + "px";
+    p.style.top = r.top + "px";
+    document.body.append(p);
+    const x = (Math.random() - .5) * 320, y = -80 - Math.random() * 160;
+    p.animate([{ transform: "translate(0,0)" }, { transform: `translate(${x / 2}px,${y}px) rotate(180deg)`, offset: .45 },
+      { transform: `translate(${x}px,220px) rotate(420deg)`, opacity: 0 }], { duration: 1100, easing: "ease-out" }).onfinish = () => p.remove();
+  }
+}
+
+async function post(path, body) {
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "X-Shop": "1" }, body });
+    return await r.json();
+  } catch { return { error: "Could not reach the server" }; }
+}
+
+// ---- shop ----
+let listings = [], me = {}, filter = "All", loaded = false, stores = [], lastStores = "", lastStore = "";
+const cards = new Map();
+const FOOD = /apple|bread|beef|porkchop|mutton|chicken$|cooked|carrot|potato|melon_slice|berries|stew|soup|cookie|pie|cake|cod|salmon|kelp/;
+const GEAR = /_(sword|pickaxe|axe|shovel|hoe|spear|helmet|chestplate|leggings|boots)$|^(bow|crossbow|shield|trident|mace|elytra)$/;
+const kinds = new Map();
+async function kind(item) {
+  if (GEAR.test(item)) return "Gear";
+  if (FOOD.test(item)) return "Food";
+  if (!kinds.has(item)) {
+    const node = pick((await json(`/items/${item}.json`))?.model);
+    kinds.set(item, node?.model && typeof node.model === "string" && (await loadModel(node.model)).elements ? "Blocks" : "Other");
+  }
+  return kinds.get(item);
+}
+
+async function order(l, from, delivery) {
+  if (!me.mc) { byId("account").showModal(); toast("Log in first", "name_tag"); return; }
+  from.disabled = true;
+  const data = await post("/api/buy", new URLSearchParams({ shop: l.id, offer: l.offer, delivery: delivery ? "1" : "0" }));
+  if (data.error) toast(data.error, "barrier");
+  else { burst(from); toast(delivery ? "Your courier sets off when you are online" : `Ordered ${l.amount} x ${l.name}!`, l.item); }
+  from.disabled = false;
+  loadOrders(); load();
+}
+
+function priceTag(l) {
+  return el("div", "price", icon(l.payItem, "small"), `${l.payAmount} x ${l.payName}`);
+}
+
+function details(id) {
+  const l = listings.find(x => x.id === id), box = byId("detail");
+  if (!l) return;
+  const close = button("X", () => box.close());
+  close.classList.add("close");
+  const buy = button(l.stock >= l.amount ? "Order now" : "Out of stock", e => { order(l, e.currentTarget); });
+  buy.disabled = l.stock < l.amount;
+  const stage = el("div", "stage", icon(l.item, ""));
+  box.replaceChildren(close, el("h2", "", `${l.amount} x ${l.name}`), stage, el("p", "", priceTag(l)),
+    el("p", "", `Stock: ${l.stock}`), el("p", "", `Sold by: ${l.seller}`),
+    el("p", "", `Shop at: ${l.where}`),
+    el("p", "muted", `Worth about ${l.worth} emeralds (just for fun)`),
+    ...(l.custom ? [el("p", "muted", "Custom item: the picture shows its base item.")] : []), buy,
+    ...(l.feeText ? [el("p", "muted", `Delivery fee: ${l.feeText}`), Object.assign(button("Order with delivery", e => order(l, e.currentTarget, true)), { disabled: l.stock < l.amount })] : []));
+  box.showModal();
+}
+
+function card(l) {
+  const c = el("article", "card");
+  const stage = el("button", "stage", icon(l.item, ""));
+  stage.setAttribute("aria-label", "Details for " + l.name);
+  stage.onclick = () => details(l.id);
+  c.badge = el("span", "badge");
+  stage.append(c.badge);
+  c.stockText = el("span", "muted");
+  c.fill = el("i", "");
+  c.buy = button("Order", e => order(c.data, e.currentTarget));
+  c.append(stage, el("h3", "", l.name), priceTag(l),
+    el("div", "row", c.stockText, el("span", "muted", `worth ${l.worth}`)), el("div", "bar", c.fill),
+    el("div", "seller", el("b", "", l.seller[0].toUpperCase()), el("span", "", l.seller)),
+    el("p", "muted", `At ${l.where}${l.feeText ? ". Delivers" : ""}`), c.buy);
+  return c;
+}
+
+function update(c, l) {
+  c.data = l;
+  const sold = l.stock < l.amount;
+  c.classList.toggle("sold", sold);
+  c.badge.textContent = sold ? "SOLD OUT" : "x" + l.amount;
+  c.stockText.textContent = `Stock: ${l.stock}`;
+  c.fill.style.width = Math.min(100, l.stock / (l.amount * 10) * 100) + "%";
+  c.fill.className = l.stock < l.amount * 3 ? "low" : "";
+  c.buy.disabled = sold;
+  c.buy.textContent = sold ? "Out of stock" : "Order";
+}
+
+// Cards are kept between refreshes, so only new ones animate in.
+async function render() {
+  const q = byId("search").value.toLowerCase(), sort = byId("sort").value;
+  const types = await Promise.all(listings.map(l => kind(l.item)));
+  const open = storeId(), player = byId("player").value;
+  const shown = listings.filter((l, i) => (l.name + " " + l.seller).toLowerCase().includes(q)
+    && (!open || l.store === open) && (!player || l.seller === player)
+    && (filter === "All" || (filter === "In stock" ? l.stock >= l.amount : types[i] === filter)));
+  const worth = l => l.worth / l.amount;
+  shown.sort({ stock: (a, b) => b.stock - a.stock, cheap: (a, b) => worth(a) - worth(b),
+    dear: (a, b) => worth(b) - worth(a), name: (a, b) => a.name.localeCompare(b.name),
+    player: (a, b) => a.seller.localeCompare(b.seller) || a.name.localeCompare(b.name) }[sort]);
+  const live = new Set(listings.map(l => l.id + l.offer));
+  for (const [key, c] of cards) if (!live.has(key)) { c.remove(); cards.delete(key); }
+  const nodes = shown.map((l, i) => {
+    const key = l.id + l.offer;
+    let c = cards.get(key);
+    if (!c) { cards.set(key, c = card(l)); c.style.animationDelay = Math.min(i, 12) * 60 + "ms"; }
+    update(c, l);
+    return c;
+  });
+  const list = byId("list");
+  if (!nodes.length) {
+    nodes.push(el("div", "empty", icon("bundle", ""), el("h3", "", loaded ? "Nothing on the shelves" : "Opening the market..."),
+      el("p", "muted", listings.length ? "Nothing matches here." : "Make the first shop with a [shop] sign in game.")));
+  }
+  // Only touch the page when the order changed, so animations and focus are left alone.
+  if (nodes.length !== list.children.length || nodes.some((n, i) => list.children[i] !== n)) list.replaceChildren(...nodes);
+}
+
+function summary() {
+  byId("n-shops").textContent = listings.length;
+  byId("n-stock").textContent = listings.reduce((s, l) => s + l.stock, 0);
+  byId("n-sellers").textContent = new Set(listings.map(l => l.seller)).size;
+  const ticker = byId("ticker");
+  ticker.hidden = !listings.length;
+  if (!listings.length) return;
+  const some = listings.slice(0, 12);
+  const row = [];
+  while (row.length < 10) row.push(...some);
+  ticker.firstElementChild.replaceChildren(...[...row, ...row].map(l =>
+    el("span", "", icon(l.item, ""), `${l.name} from ${l.seller}`)));
+}
+
+let lastList = "", lastShape = "";
+async function load() {
+  try {
+    const text = await (await fetch("/api/listings")).text();
+    if (loaded && text === lastList) return;
+    lastList = text; listings = JSON.parse(text); loaded = true;
+    fillPlayers();
+    const shape = listings.map(l => l.id + l.offer).join();
+    summaryIf(shape);
+    render();
+  } catch { /* server restarting: keep what is shown */ }
+}
+function summaryIf(shape) {
+  if (shape !== lastShape) { lastShape = shape; summary(); }
+  else byId("n-stock").textContent = listings.reduce((s, l) => s + l.stock, 0);
+}
+
+// ---- account ----
+function drawFace(canvas, url) {
+  const ctx = canvas.getContext("2d");
+  if (!url) { canvas.hidden = true; return; }
+  const img = new Image();
+  img.onload = () => {
+    ctx.clearRect(0, 0, 8, 8);
+    ctx.drawImage(img, 8, 8, 8, 8, 0, 0, 8, 8);
+    ctx.drawImage(img, 40, 8, 8, 8, 0, 0, 8, 8);
+    canvas.hidden = false;
+  };
+  img.src = url.replace("http://", "https://");
+}
+
+// ---- store pages ----
+const storeId = () => location.hash.startsWith("#store-") ? location.hash.slice(7) : "";
+const stars = n => "\u2605".repeat(Math.round(n)) + "\u2606".repeat(5 - Math.round(n));
+const block = id => `url("${ASSETS}/textures/block/${id}.png")`;
+const when = t => new Date(t).toLocaleString();
+
+// Front view of a skin: head, body, arms, legs. Falls back to Steve.
+function drawBody(canvas, url) {
+  const g = canvas.getContext("2d"), img = new Image();
+  img.onload = () => {
+    const part = (sx, sy, w, h, x, y) => g.drawImage(img, sx, sy, w, h, x, y, w, h);
+    const tall = img.height === 64;
+    part(8, 8, 8, 8, 4, 0); part(40, 8, 8, 8, 4, 0);
+    part(20, 20, 8, 12, 4, 8); part(44, 20, 4, 12, 0, 8); part(4, 20, 4, 12, 4, 20);
+    part(tall ? 36 : 44, tall ? 52 : 20, 4, 12, 12, 8);
+    part(tall ? 20 : 4, tall ? 52 : 20, 4, 12, 8, 20);
+  };
+  img.src = url ? url.replace("http://", "https://") : ASSETS + "/textures/entity/player/wide/steve.png";
+}
+
+function banner(s, clickable) {
+  const b = el(clickable ? "button" : "div", "banner");
+  b.style.backgroundImage = `linear-gradient(#0002, #0008), ${block(s.wall)}, ${block("spruce_planks")}`;
+  const top = el("span", "top");
+  for (let i = 0; i < 8; i++) {
+    const stripe = el("i", "");
+    stripe.style.backgroundImage = block(i % 2 ? s.stripe : s.awning);
+    top.append(stripe);
+  }
+  const body = el("canvas", "body");
+  body.width = 16; body.height = 32;
+  drawBody(body, s.skin);
+  const info = el("span", "info", el("h3", "", s.name), el("div", "", `by ${s.ownerName}`),
+    el("div", "stars", s.reviews ? `${stars(s.stars)} ${s.stars} (${s.reviews})` : "No reviews yet"));
+  if (s.description) info.append(el("div", "muted", s.description));
+  if (s.feeText) info.append(el("div", "muted", `Delivers, fee: ${s.feeText}`));
+  if (s.decor.length) info.append(el("span", "shelf", ...s.decor.map(i => icon(i, ""))));
+  b.append(top, body, info);
+  if (s.painting !== "none") {
+    const art = el("img", "art");
+    art.alt = "";
+    art.src = `${ASSETS}/textures/painting/${s.painting}.png`;
+    b.append(art);
+  }
+  if (clickable) b.onclick = () => { location.hash = "store-" + s.id; };
+  return b;
+}
+
+async function loadStores() {
+  try {
+    const text = await (await fetch("/api/stores")).text();
+    if (text === lastStores) return;
+    lastStores = text;
+    stores = JSON.parse(text);
+    byId("stores").replaceChildren(...[...stores].sort((a, b) => a.ownerName.localeCompare(b.ownerName)).map(s => banner(s, true)));
+    lastStore = "";
+    loadStore();
+  } catch { }
+}
+
+function saleRow(s) {
+  const who = s.buyer && s.kind !== "Bought" ? `, buyer: ${s.buyer}` : "";
+  return el("div", "order", el("div", "tag", `${s.kind || "Sale"}  #${s.order}  ${when(s.time)}`),
+    el("div", "", s.summary), el("div", "muted", `${s.storeName}${who}${s.delivery ? ", " + s.delivery : ""}`));
+}
+
+async function loadStore() {
+  const id = storeId(), view = byId("store-view"), store = stores.find(s => s.id === id);
+  view.hidden = !store;
+  byId("stores-section").hidden = !!id;
+  if (!store) return;
+  // Do not redraw while the buyer is typing a review.
+  if (view.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;
+  try {
+    const text = await (await fetch("/api/store?id=" + encodeURIComponent(id))).text();
+    const key = id + text + lastStores;
+    if (key === lastStore || storeId() !== id) return;
+    lastStore = key;
+    const data = JSON.parse(text);
+    const reviews = el("div", "panel", el("h3", "", "Reviews"),
+      ...data.reviews.map(r => el("div", "order", el("div", "stars", `${stars(r.stars)}  ${r.name}`), el("div", "", r.text))));
+    if (!data.reviews.length) reviews.append(el("p", "muted", "No reviews yet."));
+    if (data.canReview) {
+      const mine = data.reviews.find(r => r.mine);
+      const pick = el("select", "", ...[5, 4, 3, 2, 1].map(n => new Option(stars(n), n)));
+      const words = el("input", "");
+      pick.setAttribute("aria-label", "Stars");
+      words.maxLength = 200; words.placeholder = "What was it like?";
+      pick.value = mine?.stars || 5; words.value = mine?.text || "";
+      const form = el("form", "", pick, words, el("button", "btn", mine ? "Update review" : "Post review"));
+      form.onsubmit = async e => {
+        e.preventDefault();
+        const res = await post("/api/review", new URLSearchParams({ store: id, stars: pick.value, text: words.value }));
+        if (res.error) return toast(res.error, "barrier");
+        toast("Review posted", "writable_book");
+        document.activeElement.blur();
+        loadStores(); loadStore();
+      };
+      reviews.append(form);
+    } else reviews.append(el("p", "muted", "Collect an order from this store to review it."));
+    const history = el("div", "panel", el("h3", "", "Sales history"), ...data.sales.map(saleRow));
+    if (!data.sales.length) history.append(el("p", "muted", "No sales yet."));
+    const others = stores.filter(s => s.owner === store.owner && s.id !== id);
+    view.replaceChildren(el("p", "", button("All stores", () => { location.hash = ""; })), banner(store),
+      ...(others.length ? [el("p", "", `More from ${store.ownerName}: `, ...others.map(s => button(s.name, () => { location.hash = "store-" + s.id; })))] : []),
+      reviews, history);
+  } catch { }
+}
+
+function fillPlayers() {
+  const select = byId("player"), names = [...new Set(listings.map(l => l.seller))].sort((a, b) => a.localeCompare(b));
+  if ([...select.options].slice(1).map(o => o.value).join() === names.join()) return;
+  const keep = select.value;
+  select.replaceChildren(new Option("All players", ""), ...names.map(n => new Option(n, n)));
+  select.value = names.includes(keep) ? keep : "";
+}
+
+addEventListener("hashchange", () => { lastStore = ""; loadStore(); render(); if (storeId()) byId("store-view").scrollIntoView(); });
+
+// ---- account ----
+function drawFace(canvas, url) {
+  const ctx = canvas.getContext("2d");
+  if (!url) { canvas.hidden = true; return; }
+  const img = new Image();
+  img.onload = () => {
+    ctx.clearRect(0, 0, 8, 8);
+    ctx.drawImage(img, 8, 8, 8, 8, 0, 0, 8, 8);
+    ctx.drawImage(img, 40, 8, 8, 8, 0, 0, 8, 8);
+    canvas.hidden = false;
+  };
+  img.src = url.replace("http://", "https://");
+}
+
+let lastMe = "", lastOrders = "";
+async function loadMe() {
+  try {
+    const text = await (await fetch("/api/me")).text();
+    if (text === lastMe) return;
+    lastMe = text; me = JSON.parse(text);
+    byId("login").hidden = !!me.mc;
+    byId("me").hidden = !me.mc;
+    byId("orders-btn").hidden = !me.mc;
+    byId("who").textContent = me.mc || "";
+    const small = el("canvas", "face");
+    small.width = small.height = 8;
+    drawFace(small, me.skin);
+    drawFace(byId("face"), me.skin);
+    byId("account-btn").replaceChildren(small, me.mc || "Log in");
+    byId("spent").replaceChildren(...(me.mc ? [icon("emerald", "small"), ` You have spent ${me.spent} emeralds`] : []));
+    loadOrders();
+    lastStore = "";
+    loadStore();
+  } catch { }
+}
+
+async function loadOrders() {
+  if (!me.mc) { byId("orders").replaceChildren(); lastOrders = ""; return; }
+  try {
+    const text = await (await fetch("/api/orders")).text();
+    if (text === lastOrders) return;
+    lastOrders = text;
+    const orders = JSON.parse(text);
+    const open = orders.filter(o => o.state === "OPEN").length;
+    byId("orders-btn").textContent = open ? `My orders (${open})` : "My orders";
+    byId("orders").replaceChildren(...(orders.length ? orders.map(o => {
+      const row = el("div", "order", el("div", "tag", `#${o.id}  ${o.state}`), el("div", "", o.summary));
+      if (o.state === "OPEN") {
+        row.append(el("div", "muted", o.delivery ? "Stay online. Pay the copper golem when it arrives." : "Right-click the cashier twice with the payment on you."),
+          button("Cancel", async () => { await post("/api/cancel", new URLSearchParams({ id: o.id })); loadOrders(); load(); }));
+      }
+      return row;
+    }) : [el("p", "muted", "No orders yet.")]));
+  } catch { }
+}
+
+const codeInput = byId("login").elements.code, nameInput = byId("login").elements.name;
+function resetLogin() {
+  byId("login").reset();
+  codeInput.hidden = true;
+  byId("login-go").textContent = "Send code to my Discord";
+}
+nameInput.addEventListener("input", () => { codeInput.hidden = true; codeInput.value = ""; byId("login-go").textContent = "Send code to my Discord"; });
+byId("login").addEventListener("submit", async e => {
+  e.preventDefault();
+  const verify = !codeInput.hidden;
+  const data = await post(verify ? "/api/login/verify" : "/api/login/start", new URLSearchParams(new FormData(e.target)));
+  byId("error").textContent = data.error || "";
+  if (!data.ok) return;
+  if (verify) { resetLogin(); toast("Welcome back", "name_tag"); loadMe(); }
+  else { codeInput.hidden = false; codeInput.focus(); byId("login-go").textContent = "Log in"; toast("Check your Discord messages", "paper"); }
+});
+byId("history-btn").onclick = async () => {
+  const list = await (await fetch("/api/history")).json();
+  byId("history").replaceChildren(...(list.length ? list.map(saleRow) : [el("p", "muted", "Nothing bought or sold yet.")]));
+  byId("account").close();
+  byId("historybox").showModal();
+};
+byId("logout").onclick = async () => { await post("/api/logout"); loadMe(); };
+
+byId("account-btn").onclick = () => byId("account").showModal();
+byId("orders-btn").onclick = () => byId("orderbox").showModal();
+for (const x of document.querySelectorAll("[data-close]")) x.onclick = () => x.closest("dialog").close();
+for (const d of document.querySelectorAll("dialog")) d.addEventListener("click", e => { if (e.target === d) d.close(); });
+
+for (const name of ["All", "Blocks", "Gear", "Food", "Other", "In stock"]) {
+  const chip = button(name, () => {
+    filter = name;
+    for (const c of byId("chips").children) c.classList.toggle("on", c === chip);
+    render();
+  });
+  if (name === "All") chip.classList.add("on");
+  byId("chips").append(chip, " ");
+}
+byId("search").addEventListener("input", render);
+byId("sort").addEventListener("change", render);
+byId("player").addEventListener("change", render);
+
+mcFont();
+render();
+load();
+loadMe();
+loadStores();
+setInterval(loadStores, 6000);
+setInterval(loadStore, 8000);
+setInterval(load, 4000);
+setInterval(loadMe, 3000);
+setInterval(loadOrders, 4000);
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+web:
+  # The address players type in their browser.
+  #   "https://localhost:8001"     local testing (default)
+  #   "https://shop.example.com"   your own domain
+  #   ""                           no domain: plain http on the server IP
+  public-url: "https://localhost:8001"
+
+  # Port the website listens on. Browsers refuse to open port 1 ("0001"), so use 8001.
+  port: 8001
+
+  # 127.0.0.1 = only this computer. 0.0.0.0 = reachable from outside.
+  # Ignored when public-url is "" (then it is always 0.0.0.0).
+  bind: "127.0.0.1"
+
+  # Only used when public-url starts with https://
+  #   self-signed = made automatically, browser shows a warning once (testing)
+  #   file        = your real certificate as a PKCS12 keystore (below)
+  #   proxy       = Caddy/nginx/Cloudflare handles https, plugin serves http behind it
+  certificate: "self-signed"
+  keystore-file: "keystore.p12"
+  keystore-password: "changeit"
+
+  # Where item pictures come from: the same files mcasset.cloud shows, version 26.3.
+  assets-url: "https://raw.githubusercontent.com/InventivetalentDev/minecraft-assets/26.3/assets/minecraft"
+
+# Save the world after each pickup, so a crash is less likely to undo half a trade.
+# Turn off if pickups cause lag. Also add this line to an existing config.yml to change it.
+save-world-after-pickup: true
+
+max-stores-per-player: 5
+
+# Copper golem delivery. The owner pays copper ingots from the shop chest for every delivery,
+# even when delivery is free for the buyer.
+delivery:
+  owner-base-copper: 3
+  blocks-per-extra-copper: 250
+  base-seconds: 5
+  blocks-per-second: 20
+  max-seconds: 600
+  other-world-blocks: 2000   # distance counted when the buyer is in another world
+  rift-after-blocks: 30
+  wait-seconds: 60
