@@ -1,4 +1,4 @@
-# CashierShop (step 5) by hateu2
+# CashierShop by hateu2
 
 Paper 26.3 plugin with chest shops and a built-in website.
 
